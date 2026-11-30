@@ -25,6 +25,7 @@ import {
 import { Editable, PhotoSourceMenu } from "./editing";
 import { LocationPages } from "./locations";
 import { photoDropProps } from "./photoDrag";
+import { WeatherLine } from "./weather";
 
 const WEATHER = [
   ["clear", "Clear"],
@@ -45,6 +46,11 @@ const cssString = (value: string) => value.replace(/["\\\n\r]/g, " ");
 
 export type ReportEditing = {
   onChange: (next: CaReportContent) => void;
+  /**
+   * The newest content, including edits made since this render. Async fills
+   * (the weather lookup) build on it so they never undo a keystroke.
+   */
+  latest?: () => CaReportContent;
   projectNumber: string;
   /** Photos taken from the report's photo boxes are filed under this report. */
   reportId?: string;
@@ -100,6 +106,15 @@ export function CaReportDocument({
 
   const set = <K extends keyof CaReportContent>(key: K, value: CaReportContent[K]) =>
     ed?.onChange({ ...content, [key]: value });
+  /** Like `set`, but on top of the newest content: for results that arrive later. */
+  const patchLatest = (patch: (current: CaReportContent) => Partial<CaReportContent>) => {
+    if (!ed) return;
+    const current = ed.latest?.() ?? content;
+    ed.onChange({ ...current, ...patch(current) });
+  };
+  const conditions = content.conditions ?? "";
+  // Reports written before the weather lookup used the template's chips.
+  const legacyChips = WEATHER.some(([key]) => content.weather[key]);
   const setItem = (id: string, patch: Partial<CaReportItem>) =>
     set(
       "items",
@@ -269,31 +284,46 @@ export function CaReportDocument({
                   <div className="cond">
                     <div className="grp">
                       <span className="sl">Weather</span>
-                      {WEATHER.map(([key, label]) =>
-                        ed ? (
-                          <button
-                            key={key}
-                            type="button"
-                            className={`chip tap${content.weather[key] ? " on" : " off"}`}
-                            aria-pressed={content.weather[key]}
-                            aria-label={`Weather: ${label}`}
-                            onClick={() => set("weather", { ...content.weather, [key]: !content.weather[key] })}
-                          >
-                            {label}
-                          </button>
-                        ) : content.weather[key] ? (
-                          <span key={key} className="chip on">
-                            {label}
-                          </span>
-                        ) : null,
-                      )}
-                      {ed ? (
-                        <span className="chip temp">
-                          Temp: <Editable value={content.temperature} onChange={(v) => set("temperature", v)} label="Temperature" placeholder="—" />
-                        </span>
-                      ) : (
-                        content.temperature && <span className="chip temp">Temp: {content.temperature}</span>
-                      )}
+                      {legacyChips &&
+                        WEATHER.map(([key, label]) =>
+                          ed ? (
+                            <button
+                              key={key}
+                              type="button"
+                              className={`chip tap${content.weather[key] ? " on" : " off"}`}
+                              aria-pressed={content.weather[key]}
+                              aria-label={`Weather: ${label}`}
+                              onClick={() => set("weather", { ...content.weather, [key]: !content.weather[key] })}
+                            >
+                              {label}
+                            </button>
+                          ) : content.weather[key] ? (
+                            <span key={key} className="chip on">
+                              {label}
+                            </span>
+                          ) : null,
+                        )}
+                      <WeatherLine
+                        temperature={content.temperature}
+                        conditions={conditions}
+                        editing={
+                          ed && {
+                            dateVisited: content.dateVisited,
+                            timeVisited: content.timeVisited,
+                            autoFill: !content.temperature && !conditions && !legacyChips,
+                            onTemperature: (v) => set("temperature", v),
+                            onConditions: (v) => set("conditions", v),
+                            onReading: (reading, auto) =>
+                              patchLatest((current) => {
+                                const keep = (v: string | undefined) => auto && !!v?.trim();
+                                return {
+                                  temperature: keep(current.temperature) ? current.temperature : reading.temperature,
+                                  conditions: keep(current.conditions) ? current.conditions : reading.conditions,
+                                };
+                              }),
+                          }
+                        }
+                      />
                     </div>
                     <div className="grp">
                       <span className="sl">Site Conditions</span>

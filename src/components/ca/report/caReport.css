@@ -268,6 +268,29 @@
   border-style: dashed;
 }
 
+/* Weather line: icon, temperature, conditions ("☁ 102°F · Scattered clouds"). */
+.ca-report .wx {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 9pt;
+  color: #555;
+}
+.ca-report .wx-icon {
+  width: 1.35em;
+  height: 1.35em;
+  color: #333;
+  flex-shrink: 0;
+}
+.ca-report .wx-temp {
+  color: #222;
+  font-weight: bold;
+}
+.ca-report .wx-sep {
+  color: #999;
+}
+
 /* Notice */
 .ca-report .notice {
   border: 1px solid #c8102e;
@@ -635,6 +658,54 @@
 .ca-report .ef-pick .ph-text {
   color: #a3a3a3;
   font-style: italic;
+}
+
+/* Weather: fill from the weather service (screen only). */
+.ca-report button.wx-fill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 6px;
+  border: 1px dashed #c9c9c9;
+  border-radius: 12px;
+  background: #fff;
+  padding: 3px 10px;
+  font-size: 8pt;
+  color: #c8102e;
+  line-height: normal;
+}
+.ca-report button.wx-fill:hover:not(:disabled) {
+  border-color: #c8102e;
+}
+.ca-report button.wx-fill:disabled {
+  color: #888;
+  cursor: progress;
+}
+.ca-report .wx-spin {
+  animation: ca-wx-spin 0.9s linear infinite;
+}
+@keyframes ca-wx-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ca-report .wx-note {
+  flex-basis: 100%;
+  font-size: 7.5pt;
+  color: #888;
+}
+@media (max-width: 48em) {
+  .ca-report.editing .wx {
+    font-size: 15px;
+  }
+  .ca-report.editing button.wx-fill {
+    font-size: 13px;
+    padding: 6px 12px;
+    margin-left: 0;
+  }
+  .ca-report.editing .wx-note {
+    font-size: 12px;
+  }
 }
 
 /* Tappable chips, boxes, badge. */

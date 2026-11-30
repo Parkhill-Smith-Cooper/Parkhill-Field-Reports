@@ -101,9 +101,26 @@ test("create a project from the source; reports by discipline; a draft keeps its
   // Leaving by accident loses nothing: the draft is listed under Civil, with its author.
   await page.goto(`/field-reports/${projectNumber}/reports`);
   const civil = page.getByTestId("ca-discipline-civil");
+  const architecture = page.getByTestId("ca-discipline-architecture");
+  // Disciplines start collapsed; expanding one is remembered on this device.
+  const civilToggle = civil.getByTestId("ca-discipline-toggle");
+  await expect(civilToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(civil.getByTestId("ca-report-row")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Start a new Civil report" })).toBeVisible();
+  await civilToggle.click();
+  await expect(civilToggle).toHaveAttribute("aria-expanded", "true");
   await expect(civil.getByTestId("ca-report-row")).toHaveCount(1);
   await expect(civil.getByTestId("ca-report-row-author")).toHaveText("Started by E2E Engineer");
-  await expect(page.getByTestId("ca-discipline-architecture").getByTestId("ca-report-row")).toHaveCount(0);
+  await architecture.getByTestId("ca-discipline-toggle").click();
+  await expect(architecture.getByText("No Architecture reports yet.")).toBeVisible();
+  await expect(architecture.getByTestId("ca-report-row")).toHaveCount(0);
+  await page.reload();
+  await expect(civil.getByTestId("ca-discipline-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(civil.getByTestId("ca-report-row")).toHaveCount(1);
+  await expect(page.getByTestId("ca-discipline-mp").getByTestId("ca-discipline-toggle")).toHaveAttribute("aria-expanded", "false");
+  // And collapses again.
+  await civil.getByTestId("ca-discipline-toggle").click();
+  await expect(civil.getByTestId("ca-report-row")).toHaveCount(0);
   await expect
     .poll(async () => (await (await page.request.get(`/api/ca/projects/${projectNumber}/reports`)).json()).reports)
     .toMatchObject([{ discipline: "civil", createdByName: "E2E Engineer", reportNumber: "001" }]);

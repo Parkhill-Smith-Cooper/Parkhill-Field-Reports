@@ -286,6 +286,18 @@ export type CaWeather = {
   cold: boolean;
 };
 
+/** Weather at a place and time, as `GET /api/ca/weather` returns it. */
+export type CaWeatherReading = {
+  /** e.g. "102°F". */
+  temperature: string;
+  /** e.g. "Scattered clouds". */
+  conditions: string;
+  /** When the observation was made, ISO 8601. */
+  observedAt: string;
+  /** The observing station, e.g. "Austin-Bergstrom International Airport". */
+  station: string;
+};
+
 export type CaSiteConditions = {
   clear: boolean;
   dusty: boolean;
@@ -318,8 +330,16 @@ export type CaReportContent = {
   timeVisited: string;
   percentComplete: string;
   coverPhotoId?: string;
+  /**
+   * The template's weather chips. Kept for reports written before weather was
+   * filled from the National Weather Service; newer reports use `conditions`
+   * and leave every chip off.
+   */
   weather: CaWeather;
+  /** e.g. "102°F". Free text: filled from the weather lookup, editable. */
   temperature: string;
+  /** e.g. "Scattered clouds". Free text: filled from the weather lookup, editable. */
+  conditions?: string;
   site: CaSiteConditions;
   persons: CaPerson[];
   materialsStored: string;
