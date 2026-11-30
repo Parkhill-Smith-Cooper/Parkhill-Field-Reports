@@ -143,11 +143,21 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
   covered:
   - To / From / Project / Project No. / Date Visited / Time / % Complete;
   - project photo;
-  - weather and site conditions;
+  - weather (icon, temperature and conditions, e.g. "102°F · Scattered
+    clouds"; see below) and site conditions;
   - persons present, materials stored, client action items;
   - work summary and observation items (In Progress / Complete / Deficient /
     Corrected; description; unlimited photos with per-report captions; reorder);
   - comments and distribution.
+
+  **Weather** fills from the US National Weather Service
+  (`CA_WEATHER_SOURCE`) for the visit's date and time: tap **Fill from
+  weather** and the device shares its location once, for that lookup only
+  (nothing is stored but the weather text). A new draft fills itself when the
+  browser already allows location. Both values stay editable, and the icon
+  follows the conditions text. NWS covers the US and keeps about 7 days of
+  history; otherwise the weather is typed in. Reports written before this keep
+  their weather chips.
 
   Any deficient item adds the "Notice of Deficient Items". On the Report step,
   **Add to report** turns the photos from Capture that are not in the report
@@ -239,6 +249,8 @@ secrets). The full table is in
   Drawing offers drawing sets from: `ca-app` is the current set in ccr's
   Document Control, through the same app-only token. Uploading a set by hand
   always works.
+- `CA_WEATHER_SOURCE` (default `nws`, also in mock mode: weather is public,
+  not project data) chooses where report weather comes from; tests use `mock`.
 
 ### Testing
 

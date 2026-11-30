@@ -32,6 +32,7 @@ export function emptyReportContent(
       cold: false,
     },
     temperature: "",
+    conditions: "",
     site: { clear: false, dusty: false, muddy: false, other: "" },
     persons: [],
     materialsStored: "",

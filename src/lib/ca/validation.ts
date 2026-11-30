@@ -253,6 +253,7 @@ export function validateReportContent(value: unknown): string | null {
     return "Invalid cover photo.";
   }
 
+  if (c.conditions !== undefined && !isStr(c.conditions, MAX_SHORT)) return 'Field "conditions" must be short text.';
   const weather = c.weather;
   if (
     !isObj(weather) ||
@@ -362,4 +363,21 @@ export function validateSheetNameRequest(body: unknown): string | null {
     if (page.lines.length === 0 && page.image === undefined) return "Each page needs text or an image.";
   }
   return null;
+}
+
+/** `GET /api/ca/weather` query: a point and an optional time, or an error sentence. */
+export function validateWeatherQuery(params: URLSearchParams): { lat: number; lon: number; at?: Date } | string {
+  const num = (name: string) => {
+    const raw = params.get(name)?.trim();
+    return raw && /^-?\d{1,3}(\.\d{1,8})?$/.test(raw) ? Number(raw) : NaN;
+  };
+  const lat = num("lat");
+  const lon = num("lon");
+  if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return "Invalid location.";
+  const rawAt = params.get("at");
+  if (rawAt === null || rawAt === "") return { lat, lon };
+  if (!isIsoDateTime(rawAt)) return "Invalid time.";
+  const at = new Date(rawAt);
+  if (at.getTime() > Date.now() + 5 * 60_000) return "That time is in the future.";
+  return { lat, lon, at };
 }

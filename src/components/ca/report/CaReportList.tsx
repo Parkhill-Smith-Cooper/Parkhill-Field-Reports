@@ -2,7 +2,7 @@
 
 import { Badge, Box, Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
-import { LuChevronRight, LuClock, LuPlus, LuUser } from "react-icons/lu";
+import { LuChevronDown, LuChevronRight, LuClock, LuPlus, LuUser } from "react-icons/lu";
 
 import { CaReportStateBadge } from "@/components/ca/CaReportStateBadge";
 import { CaStateLink } from "@/components/ca/CaStateLink";
@@ -27,12 +27,30 @@ const edited = (iso: string) =>
  * when it first syncs.
  *
  * Reports started before disciplines existed are listed under "Unassigned".
+ *
+ * Disciplines start collapsed and expand from their title; "Start new
+ * report" stays available either way. Which ones are expanded is remembered
+ * on this device, per project (a convenience only).
  */
 export function CaReportList() {
   const { projectNumber, project } = useCaProject();
   const { name } = useCaUser();
   const { reports, loaded, serverReachable } = useCaReports(projectNumber);
   const [starting, setStarting] = useState<CaDiscipline | null>(null);
+  const storageKey = `ca:expanded-disciplines:${projectNumber}`;
+  const [expanded, setExpanded] = useState<Set<string>>(() => readExpanded(storageKey));
+
+  function toggle(key: string) {
+    const next = new Set(expanded);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setExpanded(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify([...next]));
+    } catch {
+      // Storage unavailable (private mode, blocked): just not remembered.
+    }
+  }
 
   async function newReport(discipline: CaDiscipline) {
     setStarting(discipline);
@@ -76,15 +94,34 @@ export function CaReportList() {
               starting={starting === discipline}
               disabled={starting !== null}
               onStart={() => void newReport(discipline)}
+              open={expanded.has(discipline)}
+              onToggle={() => toggle(discipline)}
             />
           ))}
           {unassigned.length > 0 && (
-            <DisciplineSection title="Unassigned" projectNumber={projectNumber} reports={unassigned} />
+            <DisciplineSection
+              title="Unassigned"
+              projectNumber={projectNumber}
+              reports={unassigned}
+              open={expanded.has(UNASSIGNED)}
+              onToggle={() => toggle(UNASSIGNED)}
+            />
           )}
         </>
       )}
     </Stack>
   );
+}
+
+const UNASSIGNED = "unassigned";
+
+function readExpanded(key: string): Set<string> {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return new Set(Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+  } catch {
+    return new Set();
+  }
 }
 
 function DisciplineSection({
@@ -95,6 +132,8 @@ function DisciplineSection({
   starting = false,
   disabled = false,
   onStart,
+  open,
+  onToggle,
 }: {
   discipline?: CaDiscipline;
   title: string;
@@ -104,19 +143,48 @@ function DisciplineSection({
   disabled?: boolean;
   /** Absent for the "Unassigned" group, which cannot start reports. */
   onStart?: () => void;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const headingId = `ca-discipline-${discipline ?? "unassigned"}`;
+  const headingId = `ca-discipline-${discipline ?? UNASSIGNED}`;
+  const panelId = `${headingId}-reports`;
   return (
     <Stack as="section" gap="3" aria-labelledby={headingId} data-testid={headingId}>
       <HStack justify="space-between" gap="3" wrap="wrap" borderBottomWidth="1px" borderColor="line" pb="2">
-        <HStack gap="2">
-          <Text id={headingId} as="h2" fontSize={{ base: "lg", md: "xl" }} fontWeight="semibold" color="brand.fg">
+        <Text id={headingId} as="h2" fontSize={{ base: "lg", md: "xl" }} fontWeight="semibold" color="brand.fg" flex="1" minW="0">
+          <Box
+            as="button"
+            display="inline-flex"
+            alignItems="center"
+            gap="2"
+            minH="44px"
+            textAlign="left"
+            cursor="pointer"
+            borderRadius="sm"
+            onClick={onToggle}
+            aria-expanded={open}
+            aria-controls={panelId}
+            aria-description={`${reports.length} report${reports.length === 1 ? "" : "s"}`}
+            data-testid="ca-discipline-toggle"
+            _focusVisible={{ outline: "3px solid", outlineColor: "brand.focusRing", outlineOffset: "2px" }}
+          >
+            <Box
+              as="span"
+              color="fg.muted"
+              flexShrink={0}
+              transition="transform 0.15s"
+              transform={open ? undefined : "rotate(-90deg)"}
+              aria-hidden
+            >
+              <LuChevronDown />
+            </Box>
             {title}
-          </Text>
-          <Badge variant="subtle" size="md">
-            {reports.length}
-          </Badge>
-        </HStack>
+            {/* Not part of the heading's name; the count is in the button's description. */}
+            <Badge variant="subtle" size="md" aria-hidden>
+              {reports.length}
+            </Badge>
+          </Box>
+        </Text>
         {onStart && (
           <Button
             colorPalette="brand"
@@ -131,17 +199,20 @@ function DisciplineSection({
           </Button>
         )}
       </HStack>
-      {reports.length === 0 ? (
-        <Text fontSize="sm" color="fg.muted">
-          No {title} reports yet.
-        </Text>
-      ) : (
-        <Stack gap="2" data-testid="ca-report-list">
-          {reports.map((r) => (
-            <ReportRow key={r.id} projectNumber={projectNumber} report={r} />
+      <Box id={panelId} hidden={!open}>
+        {open &&
+          (reports.length === 0 ? (
+            <Text fontSize="sm" color="fg.muted">
+              No {title} reports yet.
+            </Text>
+          ) : (
+            <Stack gap="2" data-testid="ca-report-list">
+              {reports.map((r) => (
+                <ReportRow key={r.id} projectNumber={projectNumber} report={r} />
+              ))}
+            </Stack>
           ))}
-        </Stack>
-      )}
+      </Box>
     </Stack>
   );
 }

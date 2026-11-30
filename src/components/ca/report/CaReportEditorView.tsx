@@ -226,6 +226,7 @@ function EditorBody({
 }) {
   const [content, setContent] = useState(initial);
   const pending = useRef<CaReportContent | null>(null);
+  const latest = useRef(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const saveRef = useRef(onSave);
 
@@ -254,6 +255,7 @@ function EditorBody({
   }, []);
 
   function change(next: CaReportContent) {
+    latest.current = next;
     setContent(next);
     pending.current = next;
     clearTimeout(timer.current);
@@ -308,7 +310,7 @@ function EditorBody({
           revision={null}
           dateIssued={null}
           locations={{ list: locations, drawingUrl: (id) => drawingUrls.get(id) ?? null }}
-          editing={{ onChange: change, projectNumber, reportId, photos, pinNames }}
+          editing={{ onChange: change, latest: () => latest.current, projectNumber, reportId, photos, pinNames }}
         />
         <Box
           display={{ base: "none", lg: "block" }}

@@ -16,6 +16,7 @@ import "server-only";
  * | `CA_PROJECT_FALLBACK_SOURCE` | `vantagepoint` · `mock` · `none` | `none` in mock mode, else `vantagepoint` |
  * | `CA_DRAWING_SOURCE` | `mock` · `ca-app` · `none`    | `mock` in mock mode, else `ca-app`       |
  * | `CA_SHEET_NAMING`   | `openai` · `mock` · `none`    | `openai` when `OPENAI_API_KEY` is set, else `none` |
+ * | `CA_WEATHER_SOURCE` | `nws` · `mock` · `none`       | `nws`                                    |
  *
  * `azure` mode never falls back to mock data. If Azure is misconfigured the
  * request fails with a message naming the missing variable, exactly as CX
@@ -28,6 +29,7 @@ export type CaProjectSourceMode = "mock" | "vantagepoint" | "ca-app" | "none";
 export type CaProjectFallbackMode = "vantagepoint" | "mock" | "none";
 export type CaDrawingSourceMode = "mock" | "ca-app" | "none";
 export type CaSheetNamingMode = "openai" | "mock" | "none";
+export type CaWeatherSourceMode = "nws" | "mock" | "none";
 
 function readEnum<T extends string>(
   name: string,
@@ -108,6 +110,24 @@ export const caConfig = {
     return readEnum<CaSheetNamingMode>("CA_SHEET_NAMING", ["openai", "mock", "none"], () =>
       process.env.OPENAI_API_KEY ? "openai" : "none",
     );
+  },
+
+  /**
+   * Where the report's weather comes from: the US National Weather Service
+   * (api.weather.gov: free, no key, public-domain data), a fixed MOCK reading
+   * (tests; nothing leaves the server), or nowhere (typed by hand). NWS is
+   * the default even in mock data mode: weather is public, not project data.
+   */
+  get weatherSource(): CaWeatherSourceMode {
+    return readEnum<CaWeatherSourceMode>("CA_WEATHER_SOURCE", ["nws", "mock", "none"], () => "nws");
+  },
+
+  /**
+   * User-Agent for api.weather.gov, which asks callers to identify their app
+   * and, ideally, a contact (e.g. a team mailbox): `(app name, contact)`.
+   */
+  get weatherUserAgent(): string {
+    return optional("CA_WEATHER_USER_AGENT", "(Parkhill Field Reports)");
   },
 
   /**

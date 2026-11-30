@@ -52,7 +52,7 @@ test("report from photos → edit → print layout → issue Rev 0 → revise �
 
   // Fill sections.
   await page.getByLabel("Temperature").fill("72°F");
-  await page.getByRole("button", { name: "Weather: Clear" }).click();
+  await page.getByLabel("Weather conditions").fill("Sunny");
   await page.getByRole("button", { name: "Add person" }).click();
   await page.getByLabel("Person 1 name").fill("Jane Smith");
   await page.getByLabel("Person 1 company").fill("ACME Builders");
@@ -72,7 +72,7 @@ test("report from photos → edit → print layout → issue Rev 0 → revise �
   await expect(page.getByTestId("ca-report-date-issued")).toHaveText("Not issued (draft)");
   await expect(page.getByTestId("ca-report-notice")).toBeVisible();
   await expect(doc.getByText("Jane Smith")).toBeVisible();
-  await expect(doc.getByText("Temp: 72°F")).toBeVisible();
+  await expect(doc.getByTestId("ca-weather")).toHaveText("72°F·Sunny");
   const items = doc.getByTestId("ca-report-item");
   await expect(items).toHaveCount(2);
   const rows1 = items.nth(0).getByTestId("ca-report-photo-row");
@@ -131,7 +131,65 @@ test("report from photos → edit → print layout → issue Rev 0 → revise �
 
   // Issued reports are listed with their revision, under their discipline.
   await page.getByRole("link", { name: "All reports" }).click();
-  await expect(page.getByTestId("ca-discipline-architecture").getByTestId("ca-report-row")).toContainText("Issued · Rev 1");
+  const architecture = page.getByTestId("ca-discipline-architecture");
+  await architecture.getByTestId("ca-discipline-toggle").click();
+  await expect(architecture.getByTestId("ca-report-row")).toContainText("Issued · Rev 1");
+});
+
+test("weather fills from the weather service, stays editable, and prints", async ({ page, context }, info) => {
+  const project = num("WX", info.project.name);
+  await createCaProject(page.request, project, "Elementary School 01");
+  // Location already allowed: a fresh draft fills its weather on open.
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ latitude: 30.26715, longitude: -97.74306 });
+  const lookups: URL[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/api/ca/weather")) lookups.push(new URL(r.url()));
+  });
+  await startCaReport(page, project);
+  await openReportStep(page, "Report");
+
+  const temp = page.getByLabel("Temperature");
+  const conditions = page.getByLabel("Weather conditions");
+  await expect(temp).toHaveText("72°F"); // the MOCK reading (CA_WEATHER_SOURCE=mock)
+  await expect(conditions).toHaveText("Partly cloudy");
+  await expect(page.getByText(/^From Mock weather station,/)).toBeVisible();
+  expect(lookups[0].searchParams.get("lat")).toBe("30.2672"); // rounded; never stored
+  expect(lookups[0].searchParams.get("at")).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  // No chips on new reports.
+  await expect(page.getByRole("button", { name: "Weather: Clear" })).toHaveCount(0);
+
+  // Editable: the engineer's words win, and the icon follows them.
+  // The editor saves after a short pause; wait for the upload carrying the edit.
+  const uploaded = page.waitForResponse(
+    (r) => r.request().method() === "PUT" && !!r.request().postData()?.includes("Light rain") && r.ok(),
+  );
+  await conditions.fill("Light rain");
+  await uploaded;
+  await waitSynced(page);
+  await page.reload();
+  await expect(page.getByLabel("Weather conditions")).toHaveText("Light rain"); // not re-filled over
+  await expect(page.getByLabel("Temperature")).toHaveText("72°F");
+
+  // Printed: icon, temperature and conditions; none of the editing controls.
+  await page.getByRole("link", { name: "Preview / print draft" }).click();
+  const line = page.getByTestId("ca-report-document").getByTestId("ca-weather");
+  await expect(line).toHaveText("72°F·Light rain");
+  await expect(line.locator("svg")).toHaveCount(1);
+  await expect(page.getByTestId("ca-weather-fill")).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to report" }).click();
+
+  // "Fill from weather" refills both on request.
+  await page.getByTestId("ca-weather-fill").click();
+  await expect(page.getByLabel("Weather conditions")).toHaveText("Partly cloudy");
+
+  // Location blocked: a clear message, and the fields stay as they were.
+  await context.clearPermissions();
+  await page.getByLabel("Temperature").fill("95°F");
+  await page.getByTestId("ca-weather-fill").click();
+  await expect(page.getByRole("status").filter({ hasText: "Location is blocked" })).toBeVisible();
+  await expect(page.getByLabel("Temperature")).toHaveText("95°F");
+  await waitSynced(page);
 });
 
 test("a report started offline syncs and gets its number", async ({ page, context }, info) => {

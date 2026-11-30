@@ -71,6 +71,8 @@ export default defineConfig({
       CA_DRAWING_SOURCE: "mock",
       // Drawing-set sheets are named by the MOCK reader: never by OpenAI.
       CA_SHEET_NAMING: "mock",
+      // Weather is a fixed MOCK reading: never api.weather.gov.
+      CA_WEATHER_SOURCE: "mock",
       CA_MOCK_DATA_DIR: ".ca-dev-data/e2e",
       APP_BASE_URL: BASE_URL,
     },

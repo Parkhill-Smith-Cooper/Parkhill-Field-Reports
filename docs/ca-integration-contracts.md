@@ -49,6 +49,8 @@ All blank placeholders are in `.env.example`. No CA setting is a secret.
 | `CA_PROJECT_FALLBACK_SOURCE` | `vantagepoint` \| `mock` \| `none` | `none` in mock mode, else `vantagepoint`. Used when the project source fails; manual entry is offered only when both fail |
 | `CA_DRAWING_SOURCE` | `mock` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app`. Uploading a set by hand always works |
 | `CA_SHEET_NAMING` | `openai` \| `mock` \| `none` | `openai` when `OPENAI_API_KEY` is set, else `none` (sheets named by hand). Tests use `mock` |
+| `CA_WEATHER_SOURCE` | `nws` \| `mock` \| `none` | `nws` (US National Weather Service, api.weather.gov: free, no key, US only, about 7 days of history). Tests use `mock` |
+| `CA_WEATHER_USER_AGENT` | text | `(Parkhill Field Reports)`. api.weather.gov asks for an app name and a contact, e.g. a team mailbox |
 | `CA_APP_API_BASE_URL` | URL of the ccr backend, without `/api` | required for `ca-app`; when missing, New Project falls back and Add Drawing offers upload only |
 | `CA_APP_API_SCOPE` | Entra scope: `api://4c90a6d1-7ffa-47df-8d48-46b9e9f698af/.default` (ccr's `contract-management-app`) | required for `ca-app`, as above |
 | `CA_SYNC_TENANT_ID` | Entra tenant id | blank: ccr's drawing-set push answers 503; sets still sync on access (§5) |
