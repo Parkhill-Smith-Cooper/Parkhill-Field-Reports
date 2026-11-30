@@ -39,4 +39,36 @@ describe("site route", () => {
     expect(routeDays(pins, photos, "cadwg_2")).toEqual(["2026-07-14"]);
     expect(localDay(at("2026-07-14", "1500"))).toBe("2026-07-14");
   });
+
+  it("never places a photo at a pin before the pin was dropped", () => {
+    // Pins dropped in order 1, 2, 3; library photos whose file dates run the other way.
+    const dropped = [
+      pin("P1", "cadwg_1", { createdAt: at("2026-07-14", "1500") }),
+      pin("P2", "cadwg_1", { createdAt: at("2026-07-14", "1510") }),
+      pin("P3", "cadwg_1", { createdAt: at("2026-07-14", "1520") }),
+    ];
+    const library = [
+      { id: "a", pinId: "P1", takenAt: at("2026-06-03", "1200") },
+      { id: "b", pinId: "P2", takenAt: at("2026-06-02", "1200") },
+      { id: "c", pinId: "P3", takenAt: at("2026-06-01", "1200") },
+    ];
+    const { stops } = buildSiteRoute({ pins: dropped, photos: library, drawingId: "cadwg_1" });
+    expect(stops.map((s) => [s.step, s.pinId])).toEqual([
+      [1, "P1"],
+      [2, "P2"],
+      [3, "P3"],
+    ]);
+    expect(stops[0].firstAt).toBe(at("2026-07-14", "1500"));
+    expect(routeDays(dropped, library, "cadwg_1")).toEqual(["2026-07-14"]);
+
+    // Camera photos taken after the pins keep their own times.
+    const camera = [
+      { id: "d", pinId: "P1", takenAt: at("2026-07-14", "1600") },
+      { id: "e", pinId: "P3", takenAt: at("2026-07-14", "1530") },
+    ];
+    expect(buildSiteRoute({ pins: dropped, photos: camera, drawingId: "cadwg_1" }).stops.map((s) => s.pinId)).toEqual([
+      "P3",
+      "P1",
+    ]);
+  });
 });
