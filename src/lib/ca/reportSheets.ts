@@ -1,7 +1,13 @@
 import type { CaDrawingView } from "@/hooks/ca/useCaDrawings";
 import { untitledSheet } from "@/lib/ca/sheetIndex";
 import { drawingsForReport, isSyncedSet, syncedSheetDrawingId } from "@/lib/ca/syncedSets";
-import { isSetIndexed, type CaDrawingSet, type CaReportDrawingSet, type CaSetSheet } from "@/types/ca";
+import {
+  isSetIndexed,
+  type CaDrawingSet,
+  type CaReportDrawingSet,
+  type CaSetSheet,
+  type CaSheetDiscipline,
+} from "@/types/ca";
 
 /**
  * The floor plans a report offers, in Capture and Site Route.
@@ -18,6 +24,8 @@ import { isSetIndexed, type CaDrawingSet, type CaReportDrawingSet, type CaSetShe
 export type CaSheetChoice = CaDrawingView & {
   /** Listed from the set; no image yet. Rendered on a device when opened. */
   unrendered?: boolean;
+  /** The set sheet's AI discipline, used when the prefix table can't place it. */
+  aiDiscipline?: CaSheetDiscipline;
 };
 
 function placeholder(set: CaDrawingSet, sheet: CaSetSheet): CaSheetChoice {
@@ -43,15 +51,20 @@ function placeholder(set: CaDrawingSet, sheet: CaSetSheet): CaSheetChoice {
     src: null,
     offlineReady: false,
     unrendered: true,
+    ...(sheet.discipline ? { aiDiscipline: sheet.discipline } : {}),
   };
 }
 
 /** The sheet's number and name as the set now has them (AI or an engineer may have named it since). */
-export function namedLikeSheet<D extends Pick<CaDrawingView, "title" | "sheetNumber" | "page">>(drawing: D, sheet: CaSetSheet): D {
+export function namedLikeSheet<D extends Pick<CaDrawingView, "title" | "sheetNumber" | "page">>(
+  drawing: D,
+  sheet: CaSetSheet,
+): D & { aiDiscipline?: CaSheetDiscipline } {
   return {
     ...drawing,
     title: sheet.sheetName.trim() || drawing.title,
     ...(sheet.sheetNumber.trim() ? { sheetNumber: sheet.sheetNumber.trim() } : {}),
+    ...(sheet.discipline ? { aiDiscipline: sheet.discipline } : {}),
   };
 }
 

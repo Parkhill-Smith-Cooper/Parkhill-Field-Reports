@@ -95,7 +95,78 @@ export type CaSetSheet = {
   sheetNumber: string;
   sheetName: string;
   naming: CaSheetNaming;
+  /**
+   * The sheet's discipline as AI classified it, only for sheets whose number
+   * the built-in prefix table can't place (see `src/lib/ca/sheetDisciplines.ts`).
+   * Dropped when the sheet number changes.
+   */
+  discipline?: CaSheetDiscipline;
 };
+
+/**
+ * Disciplines a drawing sheet is listed under in the drawing picker, in the
+ * US National CAD Standard order. Separate from `CA_DISCIPLINES`, which group
+ * reports.
+ */
+export const CA_SHEET_DISCIPLINES = [
+  "general",
+  "hazardous",
+  "survey",
+  "geotechnical",
+  "civil",
+  "landscape",
+  "structural",
+  "architectural",
+  "interiors",
+  "life-safety",
+  "equipment",
+  "food-service",
+  "fire-protection",
+  "fire-alarm",
+  "plumbing",
+  "process",
+  "mechanical",
+  "mechanical-plumbing",
+  "mep",
+  "electrical",
+  "telecom",
+  "audio-visual",
+  "security",
+  "other",
+] as const;
+
+export type CaSheetDiscipline = (typeof CA_SHEET_DISCIPLINES)[number];
+
+export const CA_SHEET_DISCIPLINE_LABELS: Record<CaSheetDiscipline, string> = {
+  general: "General",
+  hazardous: "Hazardous Materials",
+  survey: "Survey",
+  geotechnical: "Geotechnical",
+  civil: "Civil",
+  landscape: "Landscape",
+  structural: "Structural",
+  architectural: "Architectural",
+  interiors: "Interiors",
+  "life-safety": "Life Safety",
+  equipment: "Equipment",
+  "food-service": "Food Service",
+  "fire-protection": "Fire Protection",
+  "fire-alarm": "Fire Alarm",
+  plumbing: "Plumbing",
+  process: "Process",
+  mechanical: "Mechanical",
+  "mechanical-plumbing": "Mechanical & Plumbing",
+  mep: "MEP",
+  electrical: "Electrical",
+  telecom: "Telecommunications",
+  "audio-visual": "Audio Visual",
+  security: "Security",
+  other: "Other",
+};
+
+export function isCaSheetDiscipline(value: unknown): value is CaSheetDiscipline {
+  return typeof value === "string" && (CA_SHEET_DISCIPLINES as readonly string[]).includes(value);
+}
 
 /**
  * A full drawing-set PDF uploaded to the project, listed as its sheets for
@@ -355,6 +426,11 @@ export type CaReportContent = {
   locationZoom?: Record<string, number>;
   /** The drawing-set version this report uses. Absent on older reports. */
   drawingSet?: CaReportDrawingSet;
+  /**
+   * The sheets (drawing ids) picked in the Capture step, in the order they
+   * were added: its sheet tabs. Not printed. Absent on older reports.
+   */
+  captureSheets?: string[];
 };
 
 /**

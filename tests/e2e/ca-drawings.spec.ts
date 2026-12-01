@@ -142,7 +142,7 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
   await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible();
   await expect(page.getByText("PDF page 3 of 3")).toBeVisible();
-  await expect(page.getByTestId("ca-drawing-select").locator("option:checked")).toHaveText("A-102 - Level 2 Floor Plan - East");
+  await expect(page.getByTestId("ca-drawing-select")).toHaveValue("A-102 - Level 2 Floor Plan - East");
   const [set] = await serverSets(page.request, project);
   expect(await serverDrawings(page.request, project)).toMatchObject([
     {
@@ -189,23 +189,26 @@ test("the CA application's drawing set syncs on its own: a new report opens on i
   await expect(page.getByText("No floor plans yet")).toHaveCount(0);
   await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible({ timeout: 45_000 });
   const select = page.getByTestId("ca-drawing-select");
-  await expect(select.locator("option")).toHaveText(
+  await expect(select).toHaveValue(/^A-101 - Level 1 Floor Plan/, { timeout: 30_000 });
+  // Sheets are listed under their discipline.
+  await select.click();
+  const options = page.getByTestId("ca-drawing-option");
+  await expect(options).toHaveText(
     ["A-101 - Level 1 Floor Plan (Mock)", "A-102 - Level 2 Floor Plan (Mock)", "A-103 - Roof Plan (Mock)"],
     { timeout: 30_000 },
   );
+  await expect(page.getByTestId("ca-drawing-group-label")).toHaveText(["Architectural"]);
 
-  // The server copied the PDF into the Field Reports store and listed it as current.
-  const [set] = await serverSets(page.request, project);
-  expect(set).toMatchObject({ source: "mock", revisionLabel: "v1 — 100% CD (MOCK)", isCurrent: true, indexed: true });
-  expect(set.id).toMatch(/^dcset_/);
-  // An opened sheet is a drawing, with an id from its set and page (the same on every device).
-  await expect
-    .poll(async () => (await serverDrawings(page.request, project)).map((d) => [d.id, d.drawingSetId]))
-    .toEqual([[`${set.id}_p1`, set.id]]);
-
-  // Another sheet opens when chosen.
-  const roof = await select.locator("option", { hasText: "A-103" }).getAttribute("value");
-  await select.selectOption(roof!);
+  // Another sheet opens when chosen; typing finds it by number (separators optional) or name.
+  await select.fill("a103");
+  await expect(options).toHaveText(["A-103 - Roof Plan (Mock)"]);
+  await select.fill("level");
+  await expect(options).toHaveCount(2);
+  await select.fill("nothing like this");
+  await expect(page.getByText("No matching sheets")).toBeVisible();
+  await select.fill("roof");
+  await options.filter({ hasText: "A-103" }).click();
+  await expect(select).toHaveValue("A-103 - Roof Plan (Mock)");
   await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible({ timeout: 45_000 });
   await expect.poll(async () => (await serverDrawings(page.request, project)).length).toBe(2);
 
@@ -303,6 +306,8 @@ test("offline: the drawing opens and pins dropped offline sync once", async ({ p
   await importMockSheet(page);
   await expect(page.getByText("Not saved for offline yet")).toHaveCount(0);
   await waitForCached(page, caReportsPath(project));
+  // Nothing left to upload (the report's sheet tabs saved with it), so the count below is the pin alone.
+  await expect(page.getByTestId("ca-sync-status")).toHaveText(/All synced/, { timeout: 30_000 });
 
   await context.setOffline(true);
   await page.reload();

@@ -2,7 +2,7 @@ import { apiError } from "@/lib/apiResponse";
 import { caRoute } from "@/lib/ca/apiRoute";
 import { liveSet, setParams, withUrl, type DrawingSetParams } from "@/lib/ca/drawingSets";
 import { caDrawingSetPath } from "@/lib/ca/paths";
-import type { SetSheet } from "@/lib/ca/sheetIndex";
+import { withoutStaleDiscipline, type SetSheet } from "@/lib/ca/sheetIndex";
 import { validateDrawingSetCommit, validateSetSheetEdit } from "@/lib/ca/validation";
 import { currentUser } from "@/lib/currentUser";
 import { getCaDrawingSource, getCaFileStore, getCaRepository } from "@/repositories/ca";
@@ -91,7 +91,12 @@ export async function PATCH(request: Request, { params }: DrawingSetParams) {
     const set = await getCaRepository().drawingSets.updateSheets(p.projectNumber, p.setId, (sheets) =>
       sheets.map((s) =>
         s.page === edit.page
-          ? { ...s, sheetNumber: edit.sheetNumber.trim(), sheetName: edit.sheetName.trim(), naming: "edited" as const }
+          ? withoutStaleDiscipline(s, {
+              ...s,
+              sheetNumber: edit.sheetNumber.trim(),
+              sheetName: edit.sheetName.trim(),
+              naming: "edited",
+            })
           : s,
       ),
     );

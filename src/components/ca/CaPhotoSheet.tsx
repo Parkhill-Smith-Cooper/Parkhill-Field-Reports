@@ -7,6 +7,7 @@ import {
   Dialog,
   HStack,
   Image,
+  NativeSelect,
   Portal,
   Stack,
   Text,
@@ -35,9 +36,25 @@ type SheetProps = {
   onUnpin?: (id: string) => Promise<void>;
   /** Deletes the photo from the project (all devices). */
   onDelete?: (id: string) => Promise<void>;
+  /** Pins an unpinned photo could be filed under, by sheet. */
+  pinChoices?: CaPinChoiceGroup[];
+  /** Files an unpinned photo under a pin. */
+  onPin?: (id: string, pinId: string) => Promise<void>;
 };
 
-export function CaPhotoSheet({ photo, onClose, onSaveCaption, pinName, onUnpin, onDelete }: SheetProps) {
+/** A sheet's pins, as "Pin to…" lists them. */
+export type CaPinChoiceGroup = { sheet: string; pins: { id: string; name: string }[] };
+
+export function CaPhotoSheet({
+  photo,
+  onClose,
+  onSaveCaption,
+  pinName,
+  onUnpin,
+  onDelete,
+  pinChoices,
+  onPin,
+}: SheetProps) {
   return (
     <Dialog.Root
       open={photo !== null}
@@ -58,6 +75,8 @@ export function CaPhotoSheet({ photo, onClose, onSaveCaption, pinName, onUnpin, 
               pinName={pinName}
               onUnpin={onUnpin}
               onDelete={onDelete}
+              pinChoices={pinChoices}
+              onPin={onPin}
             />
           )}
         </Dialog.Positioner>
@@ -73,6 +92,8 @@ function SheetBody({
   pinName,
   onUnpin,
   onDelete,
+  pinChoices,
+  onPin,
 }: SheetProps & { photo: CaPhotoView }) {
   const [caption, setCaption] = useState(photo.caption);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -131,6 +152,35 @@ function SheetBody({
                 Remove from pin
               </Button>
             </HStack>
+          )}
+          {!photo.pinId && onPin && pinChoices && pinChoices.some((g) => g.pins.length > 0) && (
+            <FormField label="Pin to" helperText="Files the photo under a pin, on that pin's sheet.">
+              <NativeSelect.Root size="lg">
+                <NativeSelect.Field
+                  value=""
+                  data-testid="ca-photo-pin-to"
+                  onChange={(e) => {
+                    const pinId = e.currentTarget.value;
+                    if (!pinId) return;
+                    onPin(photo.id, pinId).then(onClose, (error: unknown) => notifyError("Could not pin the photo", error));
+                  }}
+                >
+                  <option value="">Choose a pin…</option>
+                  {pinChoices
+                    .filter((g) => g.pins.length > 0)
+                    .map((g) => (
+                      <optgroup key={g.sheet} label={g.sheet}>
+                        {g.pins.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                </NativeSelect.Field>
+                <NativeSelect.Indicator />
+              </NativeSelect.Root>
+            </FormField>
           )}
           {photo.lastError && (
             <Text fontSize="sm" color="fg.error">

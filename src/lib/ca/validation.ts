@@ -320,6 +320,17 @@ export function validateReportContent(value: unknown): string | null {
     }
   }
 
+  if (c.captureSheets !== undefined && c.captureSheets !== null) {
+    const sheets = c.captureSheets;
+    if (
+      !Array.isArray(sheets) ||
+      sheets.length > MAX_ITEMS ||
+      !sheets.every((id) => isValidGeneratedId(id))
+    ) {
+      return "Invalid capture sheets.";
+    }
+  }
+
   if (c.drawingSet !== undefined) {
     const set = c.drawingSet;
     if (

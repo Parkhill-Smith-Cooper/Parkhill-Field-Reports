@@ -112,12 +112,39 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
   - Photos taken in a report's Capture step belong to that report. Photos from
     before reports had steps belong to none and stay available to every
     report.
+- **Sheet tabs (Capture).** A report's observations are grouped by sheet.
+  - Each sheet the engineer works on (a floor level, say) is a tab with its
+    pins and the report's photos at them, and a photo count. "+ Sheet" picks
+    another sheet from the sheet search, which adds a tab.
+  - The tabs are saved with the report (`content.captureSheets`, not
+    printed). Sheets that hold the report's photos are always tabs.
+  - A tab's × removes it after a warning. If the sheet has photos in this
+    report, the engineer chooses: move them to Unsorted, or delete them.
+    Pins stay on the drawing either way. The last tab can't be removed.
+  - The sheet list shows the report's discipline's sheets
+    (`REPORT_SHEET_DISCIPLINES` in `sheetDisciplines.ts`; unplaced sheets
+    always show), with **See all sheets** for the rest. If the set has none
+    of that discipline, every sheet is listed. A new report opens on a sheet
+    of its own discipline when there is one.
+  - The sheet last shown is remembered on the device, so reopening Capture
+    shows it again.
+  - Photos taken without a pin are listed under **Unsorted**. Opening one
+    offers **Pin to…**, which files it under a pin on one of the report's
+    sheets.
 - **Floor plans and pins.**
   - Upload the project's drawing set as one PDF. It is stored with the
     project (Blob Storage in Azure), so every device sees it. Every page is
     listed as a sheet, `<sheet number> - <sheet name>`, read from its title
     block by AI (`CA_SHEET_NAMING`) and editable by engineers; edits are
     never overwritten by AI. Engineers add the floor plan they are on.
+  - The drawing picker lists sheets under their discipline (General, Civil,
+    Structural, Architectural, Plumbing, Mechanical, Mechanical & Plumbing,
+    Electrical, Fire Alarm, …) and filters as the engineer types a sheet
+    number or name (`a101` finds `A-101`). The discipline comes from the sheet
+    number's prefix (US National CAD Standard, `src/lib/ca/sheetDisciplines.ts`),
+    offline and instantly. Sheets with a prefix the table doesn't know are
+    classified once per set by AI on the server (same `CA_SHEET_NAMING`
+    switch), saved on the set sheet, and listed under Other until then.
   - The project's current drawing set in the CA application (its Document
     Control module) is offered under "From the CA application". **Import**
     stores it like an uploaded set, marked with its version ("v3 — 100% CD"),

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { openPdf, type OpenedPdf, type PreparedSheet } from "@/lib/ca/drawingSheet";
 import { newCaSheetSetId } from "@/lib/ca/ids";
 import { listCachedDrawingSets, mirrorDrawingSets } from "@/lib/ca/offline/drawingSetCache";
+import { unclassifiedSheets } from "@/lib/ca/sheetDisciplines";
 import { isSyncedSet } from "@/lib/ca/syncedSets";
 import {
   initialSheets,
@@ -15,6 +16,7 @@ import {
 import { ApiRequestError } from "@/services/apiClient";
 import {
   checkDrawingSetUpdates,
+  classifySetSheets,
   editSetSheet,
   fetchDrawingSets,
   indexDrawingSet,
@@ -49,6 +51,12 @@ export type IndexingStatus = { done: number; total: number } | { failed: string 
  * and the Add drawing dialog may both be mounted), so a set is read once.
  */
 const indexingNow = new Map<string, Promise<void>>();
+
+/**
+ * Sheet-grouping requests already made (set id + the sheets asked about),
+ * shared by every hook instance, so each set is classified once per session.
+ */
+const classifiedNow = new Set<string>();
 
 /** Every page's title-block text, read on this device. */
 async function readTitleBlocks(doc: OpenedPdf, onPage?: (done: number, total: number) => void) {
@@ -247,6 +255,29 @@ export function useCaDrawingSets(projectNumber: string) {
     },
     [openSet, replaceSet],
   );
+
+  // Sheets the prefix table can't group by discipline are classified by AI on
+  // the server, once per set, after AI naming has finished (names help). Any
+  // failure leaves them under Other; a lost connection lets it try again later.
+  useEffect(() => {
+    for (const set of sets) {
+      if (set.indexed === false || naming[set.id]?.state === "running") continue;
+      const todo = unclassifiedSheets(set.sheets);
+      if (todo.length === 0) continue;
+      const key = `${set.id}:${todo.map((s) => `${s.page}=${s.sheetNumber}`).join(",")}`;
+      if (classifiedNow.has(key)) continue;
+      classifiedNow.add(key);
+      classifySetSheets(set.projectNumber, set.id).then(
+        (next) => {
+          if (mounted.current) replaceSet(next);
+        },
+        (error: unknown) => {
+          // Not set up (503) or refused: don't ask again. Offline: try again later.
+          if (!(error instanceof ApiRequestError)) classifiedNow.delete(key);
+        },
+      );
+    }
+  }, [sets, naming, replaceSet]);
 
   /**
    * Reads a drawing-set PDF on this device, uploads it and starts AI naming.

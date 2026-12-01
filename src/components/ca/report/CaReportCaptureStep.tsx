@@ -1,16 +1,18 @@
 "use client";
 
 import { Box, Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LuArrowRight, LuCloudDownload, LuCloudOff, LuImages, LuMap, LuMapPin, LuPlus, LuX } from "react-icons/lu";
 
 import { CaAddDrawingDialog } from "@/components/ca/CaAddDrawingDialog";
 import { CaCaptureBar } from "@/components/ca/CaCaptureBar";
-import { CaDrawingPicker } from "@/components/ca/CaDrawingPicker";
+import { CaDrawingPicker, drawingLabel } from "@/components/ca/CaDrawingPicker";
 import { CaDrawingViewer } from "@/components/ca/CaDrawingViewer";
 import { CaPhotoGroups } from "@/components/ca/CaPhotoGroups";
-import { CaPhotoSheet } from "@/components/ca/CaPhotoSheet";
+import { CaPhotoSheet, type CaPinChoiceGroup } from "@/components/ca/CaPhotoSheet";
 import { CaPinSheet } from "@/components/ca/CaPinSheet";
+import { CaRemoveSheetDialog, type CaRemoveSheetPhotos } from "@/components/ca/CaRemoveSheetDialog";
+import { CaSheetTabs } from "@/components/ca/CaSheetTabs";
 import { CaStateLink } from "@/components/ca/CaStateLink";
 import { EmptyState } from "@/components/EmptyState";
 import { notifyError } from "@/components/ui/toaster";
@@ -18,7 +20,16 @@ import { useCaProject } from "@/context/CaProjectContext";
 import { useCaPhotos } from "@/hooks/ca/useCaPhotos";
 import { useCaPins } from "@/hooks/ca/useCaPins";
 import { useReportSheets } from "@/hooks/ca/useReportSheets";
-import { groupPhotosByPin } from "@/lib/ca/photoGroups";
+import {
+  activeSheetKey,
+  captureTabs,
+  photosOnSheet,
+  pickActiveSheet,
+  sheetPhotoCounts,
+  shownTabs,
+} from "@/lib/ca/captureSheets";
+import { groupPhotosByPin, NO_PIN_GROUP } from "@/lib/ca/photoGroups";
+import { isReportSheet } from "@/lib/ca/sheetDisciplines";
 import { numberPins, pinName } from "@/lib/ca/pins";
 import { photosOfReport } from "@/lib/ca/reportPhotos";
 import { defaultSheet } from "@/lib/ca/reportSheets";
@@ -43,6 +54,13 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
  * on this device the first time it is chosen. With no set in the CA
  * application, drawings are added by hand ("Add drawing").
  *
+ * Observations are grouped by sheet: each sheet the engineer works on (a
+ * floor level, say) is a tab holding its pins and this report's photos at
+ * them. The tabs are saved with the report (`content.captureSheets`); the
+ * sheet last shown is remembered on this device, so it is still the one shown
+ * when the step is opened again. Photos taken without a pin wait under
+ * "Unsorted" until they are pinned.
+ *
  * Everything captured here is saved on the device first and syncs on its own,
  * so the step works with no signal once the drawing has been opened online.
  */
@@ -54,14 +72,33 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
   const { pins, dropPin, editPin, deletePin } = useCaPins(projectNumber);
 
-  const [drawingId, setDrawingId] = useState<string | null>(null);
+  /** The sheet picked on this visit to the page; wins over the remembered one. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  /** The tab whose removal is being confirmed. */
+  const [removeId, setRemoveId] = useState<string | null>(null);
   const [dropMode, setDropMode] = useState(false);
   const [openPinId, setOpenPinId] = useState<string | null>(null);
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
 
+  const pickerInput = useRef<HTMLInputElement>(null);
+
   const photos = photosOfReport(allPhotos, reportId);
-  const drawing = choices.find((d) => d.id === drawingId) ?? defaultSheet(choices);
+  const report = sheets.report;
+  const storedTabs = report.content?.captureSheets;
+  const choiceIds = choices.map((d) => d.id);
+  const tabIds = captureTabs({ stored: storedTabs, photos, pins, choiceIds });
+  const rememberKey = activeSheetKey(projectNumber, reportId);
+  const remembered = useSyncExternalStore(subscribeRemembered, () => readRemembered(rememberKey), () => null);
+  const activeId = pickActiveSheet({
+    remembered: picked ?? remembered,
+    tabs: tabIds,
+    choiceIds,
+    // A new report opens on a sheet of its own discipline when the set has one.
+    fallback: (defaultSheet(choices.filter((d) => isReportSheet(d, report.discipline))) ?? defaultSheet(choices))?.id ?? null,
+  });
+  const drawing = choices.find((d) => d.id === activeId) ?? null;
+  const tabs = shownTabs(tabIds, drawing?.id ?? null);
   const syncedDrawing = Boolean(
     drawing?.drawingSetId && sheetSets.sets.some((s) => s.id === drawing.drawingSetId && isSyncedSet(s)),
   );
@@ -80,8 +117,84 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   for (const photo of photos) {
     if (photo.pinId) photoCount.set(photo.pinId, (photoCount.get(photo.pinId) ?? 0) + 1);
   }
-  const photoGroups = groupPhotosByPin({ photos, pins, pinNumbers: numbers, pinNames, drawings });
+  const sheetPhotos = drawing ? photosOnSheet(photos, pins, drawing.id) : [];
+  const sheetGroups = groupPhotosByPin({ photos: sheetPhotos, pins, pinNumbers: numbers, pinNames, drawings });
+  // Photos on no sheet of this report: no pin yet (or its pin was deleted),
+  // or pinned on a drawing the report does not list.
+  const offered = new Set(choiceIds);
+  const pinSheet = new Map(pins.map((p) => [p.id, p.drawingId]));
+  const trayPhotos = photos.filter((p) => !offered.has((p.pinId && pinSheet.get(p.pinId)) || ""));
+  const trayGroups = groupPhotosByPin({ photos: trayPhotos, pins, pinNumbers: numbers, pinNames, drawings }).map((g) =>
+    g.key === NO_PIN_GROUP ? { ...g, title: "Unsorted" } : g,
+  );
+  const counts = sheetPhotoCounts(photos, pins);
   const sheetPins = drawing ? pins.filter((p) => p.drawingId === drawing.id) : [];
+  const byId = new Map(choices.map((d) => [d.id, d]));
+  const pinChoices: CaPinChoiceGroup[] = (drawing ? [drawing.id, ...tabs.filter((id) => id !== drawing.id)] : tabs)
+    .map((id) => byId.get(id))
+    .filter((d): d is NonNullable<typeof d> => Boolean(d))
+    .map((d) => ({
+      sheet: drawingLabel(d),
+      pins: pins
+        .filter((p) => p.drawingId === d.id)
+        .sort((a, b) => (numbers.get(a.id) ?? 0) - (numbers.get(b.id) ?? 0))
+        .map((p) => ({ id: p.id, name: pinNames.get(p.id) ?? "Pin" })),
+    }));
+
+  /** Saves the report's tabs with the report (on the device first; syncs on its own). */
+  function saveTabs(next: string[]) {
+    if (!report.content) return;
+    void report.save({ ...report.content, captureSheets: next }).catch((error: unknown) =>
+      notifyError("Could not save the report's sheets", error),
+    );
+  }
+
+  /** Shows a sheet, adding it as a tab of the report if it is not one yet. */
+  function showSheet(id: string) {
+    setPicked(id);
+    rememberSheet(rememberKey, id);
+    setDropMode(false);
+    const next = tabs.includes(id) ? tabs : [...tabs, id];
+    const stored = storedTabs ?? [];
+    if (next.some((t) => !stored.includes(t))) saveTabs(next);
+  }
+
+  /**
+   * Removes a tab (after `CaRemoveSheetDialog` confirmed), first moving its
+   * photos to Unsorted or deleting them, as chosen. A removed shown tab hands
+   * over to its neighbour.
+   */
+  async function removeTab(id: string, photosOnIt: CaRemoveSheetPhotos | null) {
+    for (const photo of photosOnSheet(photos, pins, id)) {
+      if (photosOnIt === "unsort") await editPhoto(photo.id, { pinId: undefined });
+      else if (photosOnIt === "delete") await deletePhoto(photo.id);
+    }
+    const next = tabs.filter((t) => t !== id);
+    if (id === drawing?.id && next.length > 0) {
+      const to = next[Math.max(0, tabs.indexOf(id) - 1)];
+      setPicked(to);
+      rememberSheet(rememberKey, to);
+      setDropMode(false);
+    }
+    saveTabs(next);
+    setRemoveId(null);
+  }
+
+  /** "+ Sheet": opens the sheet search; the sheet chosen there becomes a tab. */
+  function focusPicker() {
+    const input = pickerInput.current;
+    if (!input) return;
+    input.scrollIntoView({ block: "nearest" });
+    input.focus();
+    input.click();
+  }
+
+  /** "Open pin" in a photo group: shows the pin's sheet, then the pin. */
+  function openPinFromGroup(pinId: string) {
+    const pin = pins.find((p) => p.id === pinId);
+    if (pin && offered.has(pin.drawingId)) showSheet(pin.drawingId);
+    setOpenPinId(pinId);
+  }
 
   const openPin = pins.find((p) => p.id === openPinId) ?? null;
   // Looked up by id, so the open sheet reflects edits and sync as they happen.
@@ -135,13 +248,29 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
           />
         ) : (
           <>
+            <CaSheetTabs
+              tabs={tabs
+                .map((id) => byId.get(id))
+                .filter((d): d is NonNullable<typeof d> => Boolean(d))
+                .map((d) => ({
+                  id: d.id,
+                  short: d.sheetNumber ?? d.title,
+                  label: drawingLabel(d),
+                  count: counts.get(d.id) ?? 0,
+                }))}
+              activeId={drawing.id}
+              panelId="ca-sheet-panel"
+              onSelect={showSheet}
+              onClose={tabs.length > 1 ? setRemoveId : undefined}
+              onAddSheet={focusPicker}
+            />
+            <Stack gap="3" id="ca-sheet-panel" role="tabpanel" aria-labelledby={`ca-sheet-tab-${drawing.id}`}>
             <CaDrawingPicker
               drawings={choices}
               value={drawing}
-              onChange={(id) => {
-                setDrawingId(id);
-                setDropMode(false);
-              }}
+              onChange={showSheet}
+              inputRef={pickerInput}
+              discipline={report.discipline}
               onAdd={() => setAddOpen(true)}
               // The CA application decides which of its sheets are current.
               onSetCurrent={syncedDrawing ? undefined : (d, isCurrent) => void setCurrent(d.id, isCurrent)}
@@ -214,6 +343,25 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
                 <LuMapPin /> Drop pin
               </Button>
             )}
+            <Stack gap="2" pt="2" data-testid="ca-sheet-photos">
+              <Text fontWeight="semibold">
+                On this sheet{loaded ? ` (${sheetPhotos.length} photo${sheetPhotos.length === 1 ? "" : "s"})` : ""}
+              </Text>
+              {loaded && sheetPhotos.length === 0 ? (
+                <Text color="fg.muted" fontSize="sm">
+                  No photos on this sheet yet. Drop a pin where you are, then take photos there.
+                </Text>
+              ) : (
+                <CaPhotoGroups
+                  projectNumber={projectNumber}
+                  groups={sheetGroups}
+                  onOpen={(p) => setOpenPhotoId(p.id)}
+                  onSelectGroup={() => {}}
+                  onOpenPin={openPinFromGroup}
+                />
+              )}
+            </Stack>
+            </Stack>
           </>
         )}
       </Stack>
@@ -222,6 +370,11 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
       <Stack gap="3">
         <SectionLabel>Photos{loaded ? ` (${photos.length})` : ""}</SectionLabel>
         <CaCaptureBar projectNumber={projectNumber} reportId={reportId} />
+        {drawing && (
+          <Text fontSize="sm" color="fg.muted">
+            Photos taken here go to Unsorted. To file them on a sheet, drop a pin first, or open a photo and pin it.
+          </Text>
+        )}
         {!serverReachable && (
           <Text fontSize="sm" color="fg.muted">
             Showing photos on this device
@@ -240,17 +393,15 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
           />
         ) : (
           <>
-            <CaPhotoGroups
-              projectNumber={projectNumber}
-              groups={photoGroups}
-              onOpen={(p) => setOpenPhotoId(p.id)}
-              onSelectGroup={() => {}}
-              onOpenPin={(pinId) => {
-                const pin = pins.find((p) => p.id === pinId);
-                if (pin) setDrawingId(pin.drawingId);
-                setOpenPinId(pinId);
-              }}
-            />
+            {trayGroups.length > 0 && (
+              <CaPhotoGroups
+                projectNumber={projectNumber}
+                groups={trayGroups}
+                onOpen={(p) => setOpenPhotoId(p.id)}
+                onSelectGroup={() => {}}
+                onOpenPin={openPinFromGroup}
+              />
+            )}
             <Button asChild colorPalette="brand" size="xl" minH="64px" data-print="hide">
               <CaStateLink href={caReportPath(projectNumber, reportId, "report")}>
                 Continue to report <LuArrowRight />
@@ -260,6 +411,13 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         )}
       </Stack>
 
+      <CaRemoveSheetDialog
+        sheet={removeId ? drawingLabel(byId.get(removeId) ?? { title: "this sheet" }) : null}
+        photoCount={removeId ? (counts.get(removeId) ?? 0) : 0}
+        onCancel={() => setRemoveId(null)}
+        onRemove={(photosOnIt) => removeTab(removeId!, photosOnIt)}
+      />
+
       <CaAddDrawingDialog
         projectNumber={projectNumber}
         drawings={drawings}
@@ -268,7 +426,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         onOpenChange={setAddOpen}
         onAdded={(d, sheet) => {
           void added(d, sheet);
-          setDrawingId(d.id);
+          showSheet(d.id);
         }}
       />
 
@@ -291,6 +449,8 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         pinName={openPhoto?.pinId ? pinNames.get(openPhoto.pinId) : undefined}
         onUnpin={(id) => editPhoto(id, { pinId: undefined })}
         onDelete={deletePhoto}
+        pinChoices={pinChoices}
+        onPin={(id, pinId) => editPhoto(id, { pinId })}
       />
     </Stack>
   );
@@ -320,4 +480,34 @@ function SetLine({ sheets }: { sheets: ReturnType<typeof useReportSheets> }) {
       )}
     </HStack>
   );
+}
+
+// The sheet last shown in a report's Capture step, remembered on this device
+// (a convenience: with storage blocked, the report's last tab is shown).
+const rememberedListeners = new Set<() => void>();
+
+function subscribeRemembered(listener: () => void) {
+  rememberedListeners.add(listener);
+  window.addEventListener("storage", listener);
+  return () => {
+    rememberedListeners.delete(listener);
+    window.removeEventListener("storage", listener);
+  };
+}
+
+function readRemembered(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function rememberSheet(key: string, id: string) {
+  try {
+    localStorage.setItem(key, id);
+  } catch {
+    // Storage unavailable (private mode, blocked): just not remembered.
+  }
+  for (const listener of rememberedListeners) listener();
 }

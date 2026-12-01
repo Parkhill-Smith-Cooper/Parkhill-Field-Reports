@@ -309,8 +309,8 @@ test("photo panel: photos grouped by pin, selected and dragged onto photo boxes"
   await page.getByTestId("ca-library-input").first().setInputFiles({ name: "site.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, "Site") });
   await expect(page.locator('[data-testid="ca-photo-tile"][data-sync="synced"]')).toHaveCount(3);
 
-  // The Capture step lists photos grouped by pin, unpinned last.
-  await expect(page.getByTestId("ca-photo-group-title")).toHaveText(["Mech room 110", "No pinned location"]);
+  // The Capture step lists the sheet's photos grouped by pin, then unpinned ones under Unsorted.
+  await expect(page.getByTestId("ca-photo-group-title")).toHaveText(["Mech room 110", "Unsorted"]);
   const captureGroups = page.getByTestId("ca-photo-group");
   await expect(captureGroups.nth(0).getByTestId("ca-photo-tile")).toHaveCount(2);
   await expect(captureGroups.nth(1).getByTestId("ca-photo-tile")).toHaveCount(1);

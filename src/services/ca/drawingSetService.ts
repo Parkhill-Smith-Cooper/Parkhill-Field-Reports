@@ -103,6 +103,14 @@ export async function nameSetSheets(
   return (await apiPost<{ set: CaDrawingSetWithUrl }>(`${one(projectNumber, setId)}/sheet-names`, { pages })).set;
 }
 
+/**
+ * Asks the server to classify, with AI, the sheets the built-in prefix table
+ * can't group by discipline. The server picks the sheets; no body.
+ */
+export async function classifySetSheets(projectNumber: string, setId: string): Promise<CaDrawingSetWithUrl> {
+  return (await apiPost<{ set: CaDrawingSetWithUrl }>(`${one(projectNumber, setId)}/disciplines`, {})).set;
+}
+
 export async function removeDrawingSet(projectNumber: string, setId: string): Promise<void> {
   await apiDelete(one(projectNumber, setId));
 }

@@ -59,6 +59,18 @@ describe("CA validation", () => {
     expect(validateReportContent({ ...content, timeVisited: "9:30am" })).toMatch(/Time/);
   });
 
+  it("accepts the Capture step's sheet tabs, and rejects bad ones", () => {
+    const content = reportInput().draft;
+    // Hand-added drawings and synced set sheets (`{setId}_p{page}`).
+    expect(validateReportContent({ ...content, captureSheets: ["cadwg_1", "caset_abc_p3"] })).toBeNull();
+    expect(validateReportContent({ ...content, captureSheets: [] })).toBeNull();
+    expect(validateReportContent({ ...content, captureSheets: ["../x"] })).toMatch(/capture sheets/);
+    expect(validateReportContent({ ...content, captureSheets: "cadwg_1" })).toMatch(/capture sheets/);
+    expect(
+      validateReportContent({ ...content, captureSheets: Array.from({ length: 501 }, (_, i) => `cadwg_${i}`) }),
+    ).toMatch(/capture sheets/);
+  });
+
   it("keeps pins on the sheet", () => {
     expect(validatePin(pin("capin_1"))).toBeNull();
     expect(validatePin(pin("capin_1", { x: 1.2 }))).toMatch(/between 0 and 1/);

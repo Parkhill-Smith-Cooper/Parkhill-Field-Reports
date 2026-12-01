@@ -150,8 +150,16 @@ export function applySheetNames(sheets: SetSheet[], results: SheetNameResult[]):
     if (!result || sheet.naming === "edited") return sheet;
     const sheetNumber = clean(result.sheetNumber, MAX_SHEET_NUMBER) || sheet.sheetNumber;
     const sheetName = clean(result.sheetName, MAX_SHEET_NAME) || sheet.sheetName;
-    return { ...sheet, sheetNumber, sheetName, naming: "ai" };
+    return withoutStaleDiscipline(sheet, { ...sheet, sheetNumber, sheetName, naming: "ai" });
   });
+}
+
+/** Drops an AI discipline when the sheet number changed, so it's classified again. */
+export function withoutStaleDiscipline(before: SetSheet, after: SetSheet): SetSheet {
+  if (!after.discipline || before.sheetNumber === after.sheetNumber) return after;
+  const rest = { ...after };
+  delete rest.discipline;
+  return rest;
 }
 
 /** Display name for a sheet that has no name yet. */

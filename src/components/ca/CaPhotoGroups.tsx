@@ -39,8 +39,10 @@ export function CaPhotoGroups({
   const [collapsed, setCollapsed] = useState<Set<string>>(() => readCollapsed(storageKey));
 
   function toggle(key: string) {
-    const next = new Set(collapsed);
-    if (next.has(key)) next.delete(key);
+    // Read back first: another list on the page (the Capture step shows two)
+    // keeps its groups under the same key.
+    const next = new Set([...readCollapsed(storageKey), ...collapsed]);
+    if (collapsed.has(key)) next.delete(key);
     else next.add(key);
     setCollapsed(next);
     try {
