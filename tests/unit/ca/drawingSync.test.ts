@@ -107,6 +107,19 @@ describe.each(repos)("drawing sync: %s", (_name, makeRepo) => {
     return { repo, files, deps, state };
   }
 
+  it("syncs nothing for a project entered by hand, even when the source has a set for its number", async () => {
+    const repo = makeRepo();
+    await repo.projects.create({ projectNumber: PROJECT, name: "Typed in", source: "manual" }, "eng");
+    const files = createMockFileStore({ dataDir: null });
+    const { source, state } = fakeSource();
+    const listLatest = vi.spyOn(source, "listLatest");
+    const result = await reconcile({ repo, files, source }, PROJECT);
+    expect(result).toEqual({ status: "not-linked" });
+    expect(listLatest).not.toHaveBeenCalled();
+    expect(state.fetches).toEqual([]);
+    expect(await repo.drawingSets.list(PROJECT)).toEqual([]);
+  });
+
   it("copies the current set into the file store, unindexed and current", async () => {
     const { repo, files, deps, state } = await setup();
     const result = await reconcile(deps, PROJECT);

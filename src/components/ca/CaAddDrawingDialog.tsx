@@ -5,6 +5,7 @@ import {
   Badge,
   Box,
   Button,
+  Checkbox,
   CloseButton,
   Dialog,
   HStack,
@@ -63,6 +64,9 @@ type Pending = {
 
 export type SheetSets = ReturnType<typeof useCaDrawingSets>;
 
+/** A drawing just added from this device, with its sheet image. */
+export type AddedDrawing = { drawing: CaDrawingWithUrl; sheet: Blob };
+
 /** Show a "find a sheet" box once a list is longer than this. */
 const FILTER_FROM = 8;
 
@@ -72,12 +76,15 @@ const FILTER_FROM = 8;
  * - from a drawing-set PDF uploaded to the project. Every page is listed as a
  *   sheet, `<sheet number> - <sheet name>`, read from its title block by AI
  *   and editable by the engineer. Sets and names are stored on the server
- *   (PDF in Blob Storage), so every device sees them. Each sheet added
- *   becomes a drawing (rendered to an image on this device and uploaded);
+ *   (PDF in Blob Storage), so every device sees them. Sheets are ticked
+ *   (or "Select all") and added together; each becomes a drawing (rendered
+ *   to an image on this device and uploaded);
  * - or from the configured drawing source. The CA application's current
  *   drawing set (Document Control) is synced automatically, on the server,
  *   and is listed here like an uploaded set; "Check for updates" asks for it
  *   now. A single sheet image (mock) goes through the page-and-title step below.
+ *   A project entered by hand is not tied to the CA application, so nothing
+ *   comes from it: its drawing set is uploaded.
  *
  * Adding a drawing needs a connection; viewing it afterwards does not.
  */
@@ -99,7 +106,8 @@ export function CaAddDrawingDialog({
   sheetSets: SheetSets;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAdded: (drawing: CaDrawingWithUrl, sheet: Blob) => void;
+  /** The drawings added, in the order chosen (one or more). */
+  onAdded: (added: AddedDrawing[]) => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const { refresh: refreshSets } = sheetSets;
@@ -109,8 +117,8 @@ export function CaAddDrawingDialog({
     if (open) void refreshSets();
   }, [open, refreshSets]);
 
-  const finish = (drawing: CaDrawingWithUrl, sheet: Blob) => {
-    onAdded(drawing, sheet);
+  const finish = (added: AddedDrawing[]) => {
+    onAdded(added);
     setPending(null);
     onOpenChange(false);
   };
@@ -141,7 +149,7 @@ export function CaAddDrawingDialog({
                     projectNumber={projectNumber}
                     pending={pending}
                     onBack={() => setPending(null)}
-                    onAdded={finish}
+                    onAdded={(drawing, sheet) => finish([{ drawing, sheet }])}
                   />
                 ) : (
                   <ChooseStep
@@ -179,12 +187,12 @@ function ChooseStep({
   drawings: CaDrawingView[];
   sheetSets: SheetSets;
   onChosen: (pending: Pending) => void;
-  onAdded: (drawing: CaDrawingWithUrl, sheet: Blob) => void;
+  onAdded: (added: AddedDrawing[]) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<SetProgress | null>(null);
-  const [adding, setAdding] = useState<string | null>(null);
-  const [offered, setOffered] = useState<{ source: "mock" | "ca-app" | null; drawings: OfferedDrawing[] } | null>(null);
+  const [adding, setAdding] = useState<AddingSheets | null>(null);
+  const [offered, setOffered] = useState<Awaited<ReturnType<typeof fetchOfferedDrawings>> | null>(null);
   const [offerError, setOfferError] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
@@ -224,20 +232,38 @@ function ChooseStep({
     }
   }
 
-  async function addSetSheet(set: CaDrawingSetWithUrl, sheet: SetSheet) {
+  /**
+   * Adds the ticked sheets one after another. A sheet that fails is reported
+   * and the rest still go; the dialog closes on the ones that were added.
+   */
+  async function addSetSheets(set: CaDrawingSetWithUrl, sheets: SetSheet[]) {
+    if (sheets.length === 0) return;
     if (!navigator.onLine) {
       toaster.create({ type: "error", title: "Adding a drawing needs a connection", description: "Try again when you have signal." });
       return;
     }
-    setAdding(`${set.id}:${sheet.page}`);
-    try {
-      const { drawing, blob } = await addSetSheetAsDrawing(projectNumber, set, sheet, sheetSets.renderSheet);
-      onAdded(drawing, blob);
-    } catch (error) {
-      notifyError("Could not add the drawing", error);
-    } finally {
-      setAdding(null);
+    const added: AddedDrawing[] = [];
+    const failed: string[] = [];
+    let lastError: unknown = null;
+    setAdding({ setId: set.id, done: 0, total: sheets.length });
+    for (const sheet of sheets) {
+      try {
+        const { drawing, blob } = await addSetSheetAsDrawing(projectNumber, set, sheet, sheetSets.renderSheet);
+        added.push({ drawing, sheet: blob });
+      } catch (error) {
+        failed.push(sheetLabel(sheet) || untitledSheet(sheet.page));
+        lastError = error;
+      }
+      setAdding({ setId: set.id, done: added.length + failed.length, total: sheets.length });
     }
+    setAdding(null);
+    if (failed.length > 0) {
+      notifyError(
+        sheets.length === 1 ? "Could not add the drawing" : `Could not add ${failed.length} of ${sheets.length} sheets: ${failed.join(", ")}`,
+        lastError,
+      );
+    }
+    if (added.length > 0) onAdded(added);
   }
 
   async function importSheet(sheet: OfferedDrawing) {
@@ -310,10 +336,10 @@ function ChooseStep({
           indexing={sheetSets.indexing[set.id]}
           status={sheetSets.naming[set.id]}
           added={addedPages(set, drawings)}
-          adding={adding?.startsWith(`${set.id}:`) ? Number(adding.split(":")[1]) : null}
+          adding={adding?.setId === set.id ? adding : null}
           busy={adding !== null}
           thumbnail={(page) => sheetSets.thumbnail(set.id, page)}
-          onAdd={(sheet) => void addSetSheet(set, sheet)}
+          onAdd={(sheets) => void addSetSheets(set, sheets)}
           onEdit={(page, patch) => sheetSets.editSheet(set.id, page, patch)}
           onRename={() => void sheetSets.nameSheets(set)}
           // The CA application decides which of its sets is current; a synced
@@ -358,6 +384,11 @@ function ChooseStep({
             <Spinner size="sm" />
             <Text color="fg.muted">Checking for drawings…</Text>
           </HStack>
+        ) : offered.notLinked ? (
+          <Text color="fg.muted" fontSize="sm" data-testid="ca-drawings-not-linked">
+            This project was entered by hand, so it is not linked to the CA application and no drawing set comes in
+            on its own. Upload the drawing set PDF above.
+          </Text>
         ) : !offered.source ? (
           <Text color="fg.muted" fontSize="sm">
             No drawing source is connected. Upload the drawing set instead.
@@ -442,6 +473,9 @@ function ChooseStep({
 
 type SetProgress = UploadProgress | "opening";
 
+/** Ticked sheets of one set being added: how many are done so far. */
+type AddingSheets = { setId: string; done: number; total: number };
+
 const formatMegabytes = (bytes: number) => `${Math.max(0.1, Math.round(bytes / 104_857.6) / 10)} MB`;
 
 function progressText(progress: SetProgress | null): string {
@@ -504,21 +538,49 @@ function SheetSetSection({
   indexing?: IndexingStatus;
   status?: SheetNamingStatus;
   added: Set<number>;
-  adding: number | null;
+  /** This set's ticked sheets being added, if they are. */
+  adding: AddingSheets | null;
+  /** Some set's sheets are being added. */
   busy: boolean;
   thumbnail: (page: number) => Promise<string>;
-  onAdd: (sheet: SetSheet) => void;
+  onAdd: (sheets: SetSheet[]) => void;
   onEdit: (page: number, patch: { sheetNumber: string; sheetName: string }) => Promise<void>;
   onRename: () => void;
   /** Absent for sets the CA application manages. */
   onRemove?: () => void;
 }) {
   const [filter, setFilter] = useState("");
+  /** Ticked pages. Sheets already added are shown ticked, but are not in here. */
+  const [chosen, setChosen] = useState<Set<number>>(() => new Set());
   const query = filter.trim().toLowerCase();
   const shown = query
     ? set.sheets.filter((s) => `${sheetLabel(s)} ${untitledSheet(s.page)}`.toLowerCase().includes(query))
     : set.sheets;
   const unnamed = set.sheets.some((s) => s.naming === "guess");
+  // "Select all" covers the sheets shown (the filter narrows it), not ones already added.
+  const choosable = shown.filter((s) => !added.has(s.page));
+  const allChosen = choosable.length > 0 && choosable.every((s) => chosen.has(s.page));
+  const picked = set.sheets.filter((s) => chosen.has(s.page) && !added.has(s.page));
+
+  function toggle(page: number, on: boolean) {
+    setChosen((current) => {
+      const next = new Set(current);
+      if (on) next.add(page);
+      else next.delete(page);
+      return next;
+    });
+  }
+
+  function toggleAll() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const s of choosable) {
+        if (allChosen) next.delete(s.page);
+        else next.add(s.page);
+      }
+      return next;
+    });
+  }
 
   return (
     <Stack gap="3" data-testid="ca-sheet-set">
@@ -595,6 +657,23 @@ function SheetSetSection({
         </Box>
       )}
 
+      {set.sheets.length > 0 && (
+        <HStack justify="space-between" gap="2" wrap="wrap">
+          <Button
+            size="md"
+            variant="outline"
+            onClick={toggleAll}
+            disabled={busy || choosable.length === 0}
+            data-testid="ca-select-all-sheets"
+          >
+            {allChosen ? "Deselect all" : "Select all"}
+          </Button>
+          <Text fontSize="sm" color="fg.muted" data-testid="ca-sheets-chosen">
+            {picked.length === 0 ? "Check box to add sheets" : `${picked.length} selected`}
+          </Text>
+        </HStack>
+      )}
+
       <Stack gap="2" data-testid="ca-set-sheets">
         {shown.map((sheet) => (
           <SetSheetRow
@@ -602,10 +681,10 @@ function SheetSetSection({
             sheet={sheet}
             naming={status?.state === "running" && sheet.naming === "guess"}
             added={added.has(sheet.page)}
-            adding={adding === sheet.page}
+            checked={added.has(sheet.page) || chosen.has(sheet.page)}
             disabled={busy}
             thumbnail={() => thumbnail(sheet.page)}
-            onAdd={() => onAdd(sheet)}
+            onCheckedChange={(on) => toggle(sheet.page, on)}
             onSave={(patch) => onEdit(sheet.page, patch)}
           />
         ))}
@@ -615,6 +694,25 @@ function SheetSetSection({
           </Text>
         )}
       </Stack>
+
+      {set.sheets.length > 0 && (
+        // Kept in view while scrolling a long set.
+        <Box position="sticky" bottom="0" bg="bg" pt="2" pb="1" zIndex="1">
+          <Button
+            colorPalette="brand"
+            size="lg"
+            width="full"
+            disabled={picked.length === 0 || (busy && !adding)}
+            loading={Boolean(adding)}
+            loadingText={adding ? `Adding ${Math.min(adding.done + 1, adding.total)} of ${adding.total}…` : undefined}
+            onClick={() => onAdd(picked)}
+            data-testid="ca-add-sheets"
+          >
+            <LuPlus />
+            {picked.length > 1 ? `Add ${picked.length} sheets` : "Add sheet"}
+          </Button>
+        </Box>
+      )}
     </Stack>
   );
 }
@@ -623,19 +721,20 @@ function SetSheetRow({
   sheet,
   naming,
   added,
-  adding,
+  checked,
   disabled,
   thumbnail,
-  onAdd,
+  onCheckedChange,
   onSave,
 }: {
   sheet: SetSheet;
   naming: boolean;
+  /** Already a drawing on the project: shown ticked, and cannot be unticked. */
   added: boolean;
-  adding: boolean;
+  checked: boolean;
   disabled: boolean;
   thumbnail: () => Promise<string>;
-  onAdd: () => void;
+  onCheckedChange: (checked: boolean) => void;
   onSave: (patch: { sheetNumber: string; sheetName: string }) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -663,51 +762,64 @@ function SetSheetRow({
   }
 
   return (
-    <Box borderWidth="1px" borderColor="line" borderRadius="md" p="3" data-testid="ca-set-sheet" data-page={sheet.page}>
-      <HStack gap="3" align="center" wrap="wrap">
-        <SheetThumbnail load={thumbnail} />
-        <Box minW="0" flex="1 1 11rem">
-          <Text fontWeight="medium" data-testid="ca-set-sheet-label" color={label ? undefined : "fg.muted"}>
-            {label || untitledSheet(sheet.page)}
-          </Text>
-          <HStack gap="2" mt="1" wrap="wrap" fontSize="xs" color="fg.muted">
-            <Text>Page {sheet.page}</Text>
-            {naming ? (
-              <HStack gap="1">
-                <Spinner size="xs" />
-                <Text>Naming…</Text>
-              </HStack>
-            ) : sheet.naming === "ai" ? (
-              <Badge size="sm" variant="subtle" colorPalette="purple" title="Read from the title block by AI. Check it, and edit if wrong.">
-                <LuSparkles aria-hidden /> AI
-              </Badge>
-            ) : sheet.naming === "guess" && !sheet.sheetName ? (
-              <Text>Not named yet</Text>
-            ) : null}
-          </HStack>
-        </Box>
-        <HStack gap="2" ms="auto" flexShrink="0">
-          {!editing && (
-            <IconButton aria-label={`Edit name of ${label || untitledSheet(sheet.page)}`} variant="ghost" size="lg" onClick={startEditing}>
-              <LuPencil />
-            </IconButton>
-          )}
-          <Button
+    <Box
+      borderWidth="1px"
+      borderColor={checked && !added ? "brand.solid" : "line"}
+      borderRadius="md"
+      p="3"
+      data-testid="ca-set-sheet"
+      data-page={sheet.page}
+    >
+      <HStack gap="3" align="center">
+        <Checkbox.Root
+          checked={checked}
+          disabled={added || disabled}
+          onCheckedChange={(e) => onCheckedChange(e.checked === true)}
+          size="lg"
+          colorPalette="brand"
+          flex="1"
+          minW="0"
+          gap="3"
+          alignItems="center"
+          cursor={added ? "default" : "pointer"}
+          aria-label={label || untitledSheet(sheet.page)}
+        >
+          <Checkbox.HiddenInput />
+          <Checkbox.Control flexShrink="0" />
+          <SheetThumbnail load={thumbnail} />
+          <Box minW="0" flex="1">
+            <Text fontWeight="medium" data-testid="ca-set-sheet-label" color={label ? undefined : "fg.muted"}>
+              {label || untitledSheet(sheet.page)}
+            </Text>
+            <HStack gap="2" mt="1" wrap="wrap" fontSize="xs" color="fg.muted">
+              <Text>Page {sheet.page}</Text>
+              {added && <Text data-testid="ca-set-sheet-added">Already added</Text>}
+              {naming ? (
+                <HStack gap="1">
+                  <Spinner size="xs" />
+                  <Text>Naming…</Text>
+                </HStack>
+              ) : sheet.naming === "ai" ? (
+                <Badge size="sm" variant="subtle" colorPalette="purple" title="Read from the title block by AI. Check it, and edit if wrong.">
+                  <LuSparkles aria-hidden /> AI
+                </Badge>
+              ) : sheet.naming === "guess" && !sheet.sheetName ? (
+                <Text>Not named yet</Text>
+              ) : null}
+            </HStack>
+          </Box>
+        </Checkbox.Root>
+        {!editing && (
+          <IconButton
+            aria-label={`Edit name of ${label || untitledSheet(sheet.page)}`}
+            variant="ghost"
             size="lg"
-            variant="outline"
             flexShrink="0"
-            disabled={added || (disabled && !adding)}
-            loading={adding}
-            loadingText="Adding…"
-            onClick={onAdd}
+            onClick={startEditing}
           >
-            {added ? "Added" : (
-              <>
-                <LuPlus /> Add
-              </>
-            )}
-          </Button>
-        </HStack>
+            <LuPencil />
+          </IconButton>
+        )}
       </HStack>
 
       {editing && (

@@ -46,7 +46,7 @@ All blank placeholders are in `.env.example`. No CA setting is a secret.
 | --- | --- | --- |
 | `CA_DATA_MODE` | `mock` \| `azure` | `mock` in development; **required in production** (startup error if unset) |
 | `CA_PROJECT_SOURCE` | `mock` \| `vantagepoint` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app` |
-| `CA_PROJECT_FALLBACK_SOURCE` | `vantagepoint` \| `mock` \| `none` | `none` in mock mode, else `vantagepoint`. Used when the project source fails; manual entry is offered only when both fail |
+| `CA_PROJECT_FALLBACK_SOURCE` | `vantagepoint` \| `mock` \| `none` | `none` in mock mode, else `vantagepoint`. Used when the project source fails; when both fail the New Project dialog opens on manual entry (always reachable via "Project not listed?"). Hand-entered projects get no drawing sync |
 | `CA_DRAWING_SOURCE` | `mock` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app`. Uploading a set by hand always works |
 | `CA_SHEET_NAMING` | `openai` \| `mock` \| `none` | `openai` when `OPENAI_API_KEY` is set, else `none` (sheets named by hand). Tests use `mock` |
 | `CA_WEATHER_SOURCE` | `nws` \| `mock` \| `none` | `nws` (US National Weather Service, api.weather.gov: free, no key, US only, about 7 days of history). Tests use `mock` |

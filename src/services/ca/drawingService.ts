@@ -59,10 +59,13 @@ export async function updateCaDrawing(
   return { ...drawing, url };
 }
 
-/** Sheets offered by the configured drawing source (mock today, the CA application later). */
+/**
+ * Sheets offered by the configured drawing source (mock, or the CA application).
+ * `notLinked`: the project was entered by hand, so nothing is offered for it.
+ */
 export async function fetchOfferedDrawings(
   projectNumber: string,
-): Promise<{ source: "mock" | "ca-app" | null; drawings: OfferedDrawing[] }> {
+): Promise<{ source: "mock" | "ca-app" | null; notLinked?: boolean; drawings: OfferedDrawing[] }> {
   return apiGet(`${base(projectNumber)}/source-drawings`);
 }
 

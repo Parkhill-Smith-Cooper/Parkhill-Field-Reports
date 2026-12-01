@@ -1,5 +1,6 @@
 import { apiError } from "@/lib/apiResponse";
 import { caRoute, projectParam } from "@/lib/ca/apiRoute";
+import { isLinkedToCaApp } from "@/lib/ca/projectLink";
 import { getCaDrawingSource, getCaRepository } from "@/repositories/ca";
 
 type Params = { params: Promise<{ projectNumber: string }> };
@@ -20,13 +21,19 @@ export async function GET(request: Request, { params }: Params) {
     if ("error" in p) return p.error;
 
     const repo = getCaRepository();
-    if (!(await repo.projects.get(p.projectNumber))) {
+    const project = await repo.projects.get(p.projectNumber);
+    if (!project) {
       return apiError(`Project ${p.projectNumber} was not found.`, 404);
     }
     const source = getCaDrawingSource();
     if (!source) return Response.json({ source: null, drawings: [] });
 
     const ref = new URL(request.url).searchParams.get("ref");
+    // Entered by hand: not tied to the CA application, so it offers nothing.
+    if (!isLinkedToCaApp(project)) {
+      if (ref !== null) return apiError("That drawing was not found.", 404);
+      return Response.json({ source: null, notLinked: true, drawings: [] });
+    }
     if (ref !== null) {
       if (ref.length === 0 || ref.length > 300) return apiError("Invalid drawing reference.", 400);
       // Only sheets the source itself offers for this project can be fetched.

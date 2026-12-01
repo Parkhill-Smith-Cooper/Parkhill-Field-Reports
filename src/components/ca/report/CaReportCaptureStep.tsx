@@ -151,10 +151,16 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
 
   /** Shows a sheet, adding it as a tab of the report if it is not one yet. */
   function showSheet(id: string) {
-    setPicked(id);
-    rememberSheet(rememberKey, id);
+    showSheets([id]);
+  }
+
+  /** Adds sheets as tabs of the report (in one save) and shows the first. */
+  function showSheets(ids: string[]) {
+    if (ids.length === 0) return;
+    setPicked(ids[0]);
+    rememberSheet(rememberKey, ids[0]);
     setDropMode(false);
-    const next = tabs.includes(id) ? tabs : [...tabs, id];
+    const next = [...tabs, ...ids.filter((id, i) => !tabs.includes(id) && ids.indexOf(id) === i)];
     const stored = storedTabs ?? [];
     if (next.some((t) => !stored.includes(t))) saveTabs(next);
   }
@@ -424,9 +430,9 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         sheetSets={sheetSets}
         open={addOpen}
         onOpenChange={setAddOpen}
-        onAdded={(d, sheet) => {
-          void added(d, sheet);
-          showSheet(d.id);
+        onAdded={(list) => {
+          for (const { drawing: d, sheet } of list) void added(d, sheet);
+          showSheets(list.map(({ drawing: d }) => d.id));
         }}
       />
 

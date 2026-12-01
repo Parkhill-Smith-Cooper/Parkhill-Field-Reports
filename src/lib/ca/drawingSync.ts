@@ -3,6 +3,7 @@ import "server-only";
 import type { CaDrawingSource, CaFileStore, CaRepository, CaSourceDrawing } from "@/lib/ca/contracts";
 import { blocksOf } from "@/lib/ca/blocks";
 import { caDrawingSetPath } from "@/lib/ca/paths";
+import { isLinkedToCaApp } from "@/lib/ca/projectLink";
 import { createReconcileScheduler, RECONCILE_INTERVAL_MS } from "@/lib/ca/reconcileScheduler";
 import { MAX_SET_BLOCKS, SET_BLOCK_BYTES } from "@/lib/ca/sheetIndex";
 import { isSyncedSet, syncedSetId } from "@/lib/ca/syncedSets";
@@ -35,7 +36,7 @@ export type DrawingSyncDeps = {
 };
 
 export type ReconcileResult =
-  | { status: "no-source" | "no-project" }
+  | { status: "no-source" | "no-project" | "not-linked" }
   | { status: "none" }
   | { status: "current"; setId: string; ingested: boolean };
 
@@ -146,7 +147,10 @@ function sameOffer(a: CaSourceDrawing | null, b: CaSourceDrawing | null): boolea
 export async function reconcile(deps: DrawingSyncDeps, projectNumber: string): Promise<ReconcileResult> {
   const { repo, source } = deps;
   if (!source) return { status: "no-source" };
-  if (!(await repo.projects.get(projectNumber))) return { status: "no-project" };
+  const project = await repo.projects.get(projectNumber);
+  if (!project) return { status: "no-project" };
+  // Entered by hand: not tied to the CA application, so nothing is synced.
+  if (!isLinkedToCaApp(project)) return { status: "not-linked" };
 
   let offer = currentOffer(await source.listLatest(projectNumber));
   for (let pass = 1; ; pass++) {

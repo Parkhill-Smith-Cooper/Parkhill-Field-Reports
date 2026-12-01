@@ -2,10 +2,20 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
 /** Helpers for CA browser tests (mock mode). */
 
-/** Creates a CA project through the API, as the signed-in test user. */
-export async function createCaProject(request: APIRequestContext, projectNumber: string, name = "E2E Project") {
+/**
+ * Creates a CA project through the API, as the signed-in test user. By
+ * default it stands in for a project picked from the CA application (`mock`),
+ * so MOCK Document Control offers its drawings; `manual` is one typed in by
+ * hand, which is not linked to the CA application and gets none.
+ */
+export async function createCaProject(
+  request: APIRequestContext,
+  projectNumber: string,
+  name = "E2E Project",
+  source: "mock" | "manual" = "mock",
+) {
   const response = await request.post("/api/ca/projects", {
-    data: { projectNumber, name, client: "E2E Owner", source: "manual" },
+    data: { projectNumber, name, client: "E2E Owner", source },
   });
   if (response.status() !== 201 && response.status() !== 409) {
     throw new Error(`Could not create ${projectNumber}: ${response.status()} ${await response.text()}`);

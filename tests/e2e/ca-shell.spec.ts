@@ -151,8 +151,49 @@ test("new project falls back to VantagePoint when the CA app is down", async ({ 
   );
   await dialog.getByRole("combobox").click();
   await expect(page.getByRole("option", { name: /E2E-VP-1 - VantagePoint Project/ })).toBeVisible();
-  // Manual entry is not offered while a source answers.
+  // The list comes first; manual entry is one step away, not shown up front.
   await expect(dialog.getByLabel(/Project number/)).toHaveCount(0);
+  await expect(dialog.getByTestId("ca-enter-project-manually")).toBeVisible();
+});
+
+test("new project: a number not in the CA app is entered by hand", async ({ page }, testInfo) => {
+  const number = `${manualNumber(testInfo.project.name)}-NL`;
+  await page.route("**/api/ca/source-projects", (route) =>
+    route.fulfill({
+      json: {
+        source: "ca-app",
+        projects: [{ projectNumber: "E2E-CA-LISTED", name: "Listed Project", source: "ca-app", alreadyCreated: false }],
+      },
+    }),
+  );
+  await page.goto("/field-reports");
+  await page.getByRole("button", { name: "New project" }).click();
+  const dialog = page.getByRole("dialog");
+
+  // Not in the list: what was typed carries into manual entry.
+  await dialog.getByRole("combobox").fill(number);
+  await expect(page.getByText(/No matching projects/)).toBeVisible();
+  await page.getByTestId("ca-enter-unlisted-project").click();
+  await expect(dialog.getByLabel(/Project number/)).toHaveValue(number);
+  await expect(dialog.getByTestId("ca-manual-project-note")).toContainText("no drawing set comes in");
+
+  // A listed number typed by hand is better picked from the list.
+  await dialog.getByLabel(/Project number/).fill("E2E-CA-LISTED");
+  await expect(dialog.getByTestId("ca-manual-project-listed")).toContainText("is in the CA app");
+  await dialog.getByRole("button", { name: "Use the listed project" }).click();
+  await expect(dialog.getByRole("combobox")).toHaveValue("E2E-CA-LISTED - Listed Project");
+  await expect(dialog.getByLabel(/Project number/)).toHaveCount(0);
+
+  // Back to manual, and create it.
+  await dialog.getByTestId("ca-enter-project-manually").click();
+  await dialog.getByLabel(/Project number/).fill(number);
+  await dialog.getByLabel(/Project name/).fill("E2E Not Listed");
+  await dialog.getByRole("button", { name: "Create project" }).click();
+  await expect(page.getByTestId("ca-project-list").getByText(number)).toBeVisible();
+  const created = await (await page.request.get(`/api/ca/projects/${number}`)).json();
+  expect(created.project).toMatchObject({ projectNumber: number, source: "manual" });
+
+  await page.request.delete(`/api/ca/projects/${number}`);
 });
 
 test("manual project: validation, create, edit, refuse duplicate, delete", async ({ page }, testInfo) => {
