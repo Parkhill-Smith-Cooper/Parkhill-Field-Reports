@@ -36,6 +36,7 @@ import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
 import { isSyncedSet } from "@/lib/ca/syncedSets";
 import { updateCaDrawing } from "@/services/ca/drawingService";
+import { CA_MAX_REPORT_SHEETS } from "@/types/ca";
 
 const SectionLabel = ({ children }: { children: React.ReactNode }) => (
   <Text fontSize="sm" fontWeight="semibold" color="fg.muted" textTransform="uppercase" letterSpacing="wide">
@@ -68,7 +69,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const { projectNumber } = useCaProject();
   const { photos: allPhotos, loaded, serverReachable, editPhoto, deletePhoto } = useCaPhotos(projectNumber);
   const sheets = useReportSheets(projectNumber, reportId);
-  const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, added } = sheets.drawingsHook;
+  const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, addedMany } = sheets.drawingsHook;
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
   const { pins, dropPin, editPin, deletePin } = useCaPins(projectNumber);
 
@@ -160,7 +161,13 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
     setPicked(ids[0]);
     rememberSheet(rememberKey, ids[0]);
     setDropMode(false);
-    const next = [...tabs, ...ids.filter((id, i) => !tabs.includes(id) && ids.indexOf(id) === i)];
+    const fresh = ids.filter((id, i) => !tabs.includes(id) && ids.indexOf(id) === i);
+    // The API takes up to CA_MAX_REPORT_SHEETS tabs; more would block the report's sync.
+    const room = Math.max(0, CA_MAX_REPORT_SHEETS - tabs.length);
+    if (fresh.length > room) {
+      notifyError("Too many sheets for this report", new Error(`A report can have up to ${CA_MAX_REPORT_SHEETS} sheets.`));
+    }
+    const next = [...tabs, ...fresh.slice(0, room)];
     const stored = storedTabs ?? [];
     if (next.some((t) => !stored.includes(t))) saveTabs(next);
   }
@@ -430,8 +437,9 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         sheetSets={sheetSets}
         open={addOpen}
         onOpenChange={setAddOpen}
+        maxSheets={CA_MAX_REPORT_SHEETS - tabs.length}
         onAdded={(list) => {
-          for (const { drawing: d, sheet } of list) void added(d, sheet);
+          void addedMany(list);
           showSheets(list.map(({ drawing: d }) => d.id));
         }}
       />

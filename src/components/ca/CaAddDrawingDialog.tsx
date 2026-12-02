@@ -48,7 +48,7 @@ import {
   type OfferedDrawing,
 } from "@/services/ca/drawingService";
 import type { CaDrawingSetWithUrl } from "@/services/ca/drawingSetService";
-import { isSetIndexed } from "@/types/ca";
+import { CA_MAX_REPORT_SHEETS, isSetIndexed } from "@/types/ca";
 
 import { CaSourceTag } from "./CaSourceTag";
 
@@ -95,6 +95,7 @@ export function CaAddDrawingDialog({
   open,
   onOpenChange,
   onAdded,
+  maxSheets,
 }: {
   projectNumber: string;
   /** The project's drawings, to mark sheets already added. */
@@ -108,6 +109,12 @@ export function CaAddDrawingDialog({
   onOpenChange: (open: boolean) => void;
   /** The drawings added, in the order chosen (one or more). */
   onAdded: (added: AddedDrawing[]) => void;
+  /**
+   * How many more sheets the report can take (its tab limit). Checked before
+   * anything is uploaded, so a report never saves more tabs than the API takes.
+   * Absent: no limit.
+   */
+  maxSheets?: number;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const { refresh: refreshSets } = sheetSets;
@@ -158,6 +165,7 @@ export function CaAddDrawingDialog({
                     sheetSets={sheetSets}
                     onChosen={setPending}
                     onAdded={finish}
+                    maxSheets={maxSheets}
                   />
                 ))}
             </Dialog.Body>
@@ -182,12 +190,14 @@ function ChooseStep({
   sheetSets,
   onChosen,
   onAdded,
+  maxSheets,
 }: {
   projectNumber: string;
   drawings: CaDrawingView[];
   sheetSets: SheetSets;
   onChosen: (pending: Pending) => void;
   onAdded: (added: AddedDrawing[]) => void;
+  maxSheets?: number;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [progress, setProgress] = useState<SetProgress | null>(null);
@@ -238,6 +248,7 @@ function ChooseStep({
    */
   async function addSetSheets(set: CaDrawingSetWithUrl, sheets: SetSheet[]) {
     if (sheets.length === 0) return;
+    if (!withinSheetLimit(sheets.length, maxSheets)) return;
     if (!navigator.onLine) {
       toaster.create({ type: "error", title: "Adding a drawing needs a connection", description: "Try again when you have signal." });
       return;
@@ -268,6 +279,7 @@ function ChooseStep({
 
   async function importSheet(sheet: OfferedDrawing) {
     if (!offered?.source) return;
+    if (!withinSheetLimit(1, maxSheets)) return;
     setImporting(sheet.externalRef);
     try {
       const file = await fetchOfferedDrawingFile(projectNumber, sheet.externalRef);
@@ -338,6 +350,7 @@ function ChooseStep({
           added={addedPages(set, drawings)}
           adding={adding?.setId === set.id ? adding : null}
           busy={adding !== null}
+          maxSheets={maxSheets}
           thumbnail={(page) => sheetSets.thumbnail(set.id, page)}
           onAdd={(sheets) => void addSetSheets(set, sheets)}
           onEdit={(page, patch) => sheetSets.editSheet(set.id, page, patch)}
@@ -473,6 +486,19 @@ function ChooseStep({
 
 type SetProgress = UploadProgress | "opening";
 
+/** Says so (and returns false) when adding `count` sheets would pass the report's tab limit. */
+function withinSheetLimit(count: number, maxSheets: number | undefined): boolean {
+  if (maxSheets === undefined || count <= maxSheets) return true;
+  toaster.create({ type: "error", title: "Too many sheets for this report", description: sheetLimitText(maxSheets) });
+  return false;
+}
+
+function sheetLimitText(maxSheets: number): string {
+  return maxSheets <= 0
+    ? `A report can have up to ${CA_MAX_REPORT_SHEETS} sheets. Remove one before adding another.`
+    : `A report can have up to ${CA_MAX_REPORT_SHEETS} sheets; this one can take ${maxSheets} more.`;
+}
+
 /** Ticked sheets of one set being added: how many are done so far. */
 type AddingSheets = { setId: string; done: number; total: number };
 
@@ -527,6 +553,7 @@ function SheetSetSection({
   added,
   adding,
   busy,
+  maxSheets,
   thumbnail,
   onAdd,
   onEdit,
@@ -542,6 +569,8 @@ function SheetSetSection({
   adding: AddingSheets | null;
   /** Some set's sheets are being added. */
   busy: boolean;
+  /** How many more sheets the report can take; absent: no limit. */
+  maxSheets?: number;
   thumbnail: (page: number) => Promise<string>;
   onAdd: (sheets: SetSheet[]) => void;
   onEdit: (page: number, patch: { sheetNumber: string; sheetName: string }) => Promise<void>;
@@ -561,6 +590,7 @@ function SheetSetSection({
   const choosable = shown.filter((s) => !added.has(s.page));
   const allChosen = choosable.length > 0 && choosable.every((s) => chosen.has(s.page));
   const picked = set.sheets.filter((s) => chosen.has(s.page) && !added.has(s.page));
+  const overLimit = maxSheets !== undefined && picked.length > maxSheets;
 
   function toggle(page: number, on: boolean) {
     setChosen((current) => {
@@ -674,6 +704,12 @@ function SheetSetSection({
         </HStack>
       )}
 
+      {overLimit && (
+        <Text fontSize="sm" color="fg.error" data-testid="ca-sheets-over-limit">
+          {sheetLimitText(maxSheets)}
+        </Text>
+      )}
+
       <Stack gap="2" data-testid="ca-set-sheets">
         {shown.map((sheet) => (
           <SetSheetRow
@@ -702,7 +738,7 @@ function SheetSetSection({
             colorPalette="brand"
             size="lg"
             width="full"
-            disabled={picked.length === 0 || (busy && !adding)}
+            disabled={picked.length === 0 || overLimit || (busy && !adding)}
             loading={Boolean(adding)}
             loadingText={adding ? `Adding ${Math.min(adding.done + 1, adding.total)} of ${adding.total}…` : undefined}
             onClick={() => onAdd(picked)}

@@ -61,12 +61,19 @@ export async function syncDrawingCache(
 
 /** Stores a sheet image the device already has (just uploaded), avoiding a re-download. */
 export async function cacheDrawing(drawing: CaDrawing, blob: Blob): Promise<void> {
+  await cacheDrawings([{ drawing, blob }]);
+}
+
+/** Stores several just-uploaded sheets in one transaction. */
+export async function cacheDrawings(items: { drawing: CaDrawing; blob: Blob }[]): Promise<void> {
+  if (items.length === 0) return;
   const db = await openCaDb();
-  await db.put("drawings", {
-    id: drawing.id,
-    projectNumber: drawing.projectNumber,
-    drawing,
-    blob,
-    cachedAt: new Date().toISOString(),
-  });
+  const tx = db.transaction("drawings", "readwrite");
+  const cachedAt = new Date().toISOString();
+  await Promise.all([
+    ...items.map(({ drawing, blob }) =>
+      tx.store.put({ id: drawing.id, projectNumber: drawing.projectNumber, drawing, blob, cachedAt }),
+    ),
+    tx.done,
+  ]);
 }

@@ -15,6 +15,8 @@ import {
   validateReportContent,
 } from "@/lib/ca/validation";
 
+import { CA_MAX_REPORT_SHEETS } from "@/types/ca";
+
 import { PROJECT, pin, reportInput } from "./fixtures";
 
 describe("report content rules", () => {
@@ -66,9 +68,10 @@ describe("CA validation", () => {
     expect(validateReportContent({ ...content, captureSheets: [] })).toBeNull();
     expect(validateReportContent({ ...content, captureSheets: ["../x"] })).toMatch(/capture sheets/);
     expect(validateReportContent({ ...content, captureSheets: "cadwg_1" })).toMatch(/capture sheets/);
-    expect(
-      validateReportContent({ ...content, captureSheets: Array.from({ length: 501 }, (_, i) => `cadwg_${i}`) }),
-    ).toMatch(/capture sheets/);
+    // The client checks the same limit before adding sheets in bulk.
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `cadwg_${i}`);
+    expect(validateReportContent({ ...content, captureSheets: ids(CA_MAX_REPORT_SHEETS) })).toBeNull();
+    expect(validateReportContent({ ...content, captureSheets: ids(CA_MAX_REPORT_SHEETS + 1) })).toMatch(/capture sheets/);
   });
 
   it("keeps pins on the sheet", () => {

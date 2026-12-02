@@ -116,12 +116,16 @@ export function CaNewProjectDialog({
     filter("");
   }
 
-  /** "Project not listed?": manual entry, with the search text as the number when it looks like one. */
+  /**
+   * "Project not listed?": manual entry, with the search text as the number
+   * when it looks like one. The current search wins over a number typed on an
+   * earlier visit to manual entry.
+   */
   function enterManually() {
     const typed = query.trim();
     setManual((m) => ({
       ...m,
-      projectNumber: m.projectNumber || (PROJECT_NUMBER_PATTERN.test(typed) ? typed : ""),
+      projectNumber: PROJECT_NUMBER_PATTERN.test(typed) ? typed : m.projectNumber,
     }));
     setSelected(null);
     setTouched(false);

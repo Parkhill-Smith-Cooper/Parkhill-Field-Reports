@@ -184,9 +184,15 @@ test("new project: a number not in the CA app is entered by hand", async ({ page
   await expect(dialog.getByRole("combobox")).toHaveValue("E2E-CA-LISTED - Listed Project");
   await expect(dialog.getByLabel(/Project number/)).toHaveCount(0);
 
-  // Back to manual, and create it.
+  // A number typed earlier does not win over a new search.
   await dialog.getByTestId("ca-enter-project-manually").click();
-  await dialog.getByLabel(/Project number/).fill(number);
+  await dialog.getByLabel(/Project number/).fill("E2E-STALE-1");
+  await dialog.getByRole("button", { name: /Back to the project list/ }).click();
+  await dialog.getByRole("combobox").fill(number);
+  await page.getByTestId("ca-enter-unlisted-project").click();
+  await expect(dialog.getByLabel(/Project number/)).toHaveValue(number);
+
+  // Create it.
   await dialog.getByLabel(/Project name/).fill("E2E Not Listed");
   await dialog.getByRole("button", { name: "Create project" }).click();
   await expect(page.getByTestId("ca-project-list").getByText(number)).toBeVisible();
