@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { cacheDrawing, listCachedDrawings, syncDrawingCache } from "@/lib/ca/offline/drawingCache";
+import { cacheDrawing, cacheDrawings, listCachedDrawings, syncDrawingCache } from "@/lib/ca/offline/drawingCache";
 import {
   downloadDrawingSheet,
   fetchCaDrawings,
@@ -86,9 +86,20 @@ export function useCaDrawings(projectNumber: string) {
 
   /** A drawing just added from this device: cache its sheet without re-downloading. */
   async function added(drawing: CaDrawingWithUrl, sheet: Blob) {
-    const { url, ...record } = drawing;
-    serverUrls.current.set(record.id, url);
-    await cacheDrawing(record, sheet);
+    await addedMany([{ drawing, sheet }]);
+  }
+
+  /**
+   * Drawings just added from this device (e.g. several sheets at once):
+   * cached in one write, then the list is read back once.
+   */
+  async function addedMany(list: { drawing: CaDrawingWithUrl; sheet: Blob }[]) {
+    if (list.length === 0) return;
+    const items = list.map(({ drawing: { url, ...record }, sheet }) => {
+      serverUrls.current.set(record.id, url);
+      return { drawing: record, blob: sheet };
+    });
+    await cacheDrawings(items);
     await readCache();
   }
 
@@ -107,5 +118,5 @@ export function useCaDrawings(projectNumber: string) {
     [views, readCache],
   );
 
-  return { drawings: views, loaded, serverReachable, refresh, added, keepOffline };
+  return { drawings: views, loaded, serverReachable, refresh, added, addedMany, keepOffline };
 }

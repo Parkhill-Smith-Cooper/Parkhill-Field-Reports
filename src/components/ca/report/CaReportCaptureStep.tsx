@@ -36,6 +36,7 @@ import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
 import { isSyncedSet } from "@/lib/ca/syncedSets";
 import { updateCaDrawing } from "@/services/ca/drawingService";
+import { CA_MAX_REPORT_SHEETS } from "@/types/ca";
 
 const SectionLabel = ({ children }: { children: React.ReactNode }) => (
   <Text fontSize="sm" fontWeight="semibold" color="fg.muted" textTransform="uppercase" letterSpacing="wide">
@@ -68,7 +69,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const { projectNumber } = useCaProject();
   const { photos: allPhotos, loaded, serverReachable, editPhoto, deletePhoto } = useCaPhotos(projectNumber);
   const sheets = useReportSheets(projectNumber, reportId);
-  const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, added } = sheets.drawingsHook;
+  const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, addedMany } = sheets.drawingsHook;
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
   const { pins, dropPin, editPin, deletePin } = useCaPins(projectNumber);
 
@@ -151,10 +152,22 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
 
   /** Shows a sheet, adding it as a tab of the report if it is not one yet. */
   function showSheet(id: string) {
-    setPicked(id);
-    rememberSheet(rememberKey, id);
+    showSheets([id]);
+  }
+
+  /** Adds sheets as tabs of the report (in one save) and shows the first. */
+  function showSheets(ids: string[]) {
+    if (ids.length === 0) return;
+    setPicked(ids[0]);
+    rememberSheet(rememberKey, ids[0]);
     setDropMode(false);
-    const next = tabs.includes(id) ? tabs : [...tabs, id];
+    const fresh = ids.filter((id, i) => !tabs.includes(id) && ids.indexOf(id) === i);
+    // The API takes up to CA_MAX_REPORT_SHEETS tabs; more would block the report's sync.
+    const room = Math.max(0, CA_MAX_REPORT_SHEETS - tabs.length);
+    if (fresh.length > room) {
+      notifyError("Too many sheets for this report", new Error(`A report can have up to ${CA_MAX_REPORT_SHEETS} sheets.`));
+    }
+    const next = [...tabs, ...fresh.slice(0, room)];
     const stored = storedTabs ?? [];
     if (next.some((t) => !stored.includes(t))) saveTabs(next);
   }
@@ -424,9 +437,10 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         sheetSets={sheetSets}
         open={addOpen}
         onOpenChange={setAddOpen}
-        onAdded={(d, sheet) => {
-          void added(d, sheet);
-          showSheet(d.id);
+        maxSheets={CA_MAX_REPORT_SHEETS - tabs.length}
+        onAdded={(list) => {
+          void addedMany(list);
+          showSheets(list.map(({ drawing: d }) => d.id));
         }}
       />
 

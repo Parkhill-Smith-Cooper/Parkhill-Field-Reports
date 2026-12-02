@@ -98,8 +98,11 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
 - **CA projects.** A separate list from CX. New projects are picked from the
   CA application (parkhill-ccr); when it cannot be reached, from VantagePoint.
   Projects already created here are listed greyed out ("Already created in
-  Field Reports"). Manual entry is offered only when no source answers.
-  Mock mode offers labelled sample projects.
+  Field Reports"). A project that is not listed can be entered by hand
+  ("Project not listed?"), and the dialog opens on manual entry when no
+  source answers. A hand-entered project is not linked to the CA application:
+  no drawing set syncs or is offered for it (`isLinkedToCaApp`), and its
+  drawings are uploaded. Mock mode offers labelled sample projects.
 - **Reports by discipline.** A project's reports are grouped under
   Architecture, Civil, MP, Electrical and Structural (all the same report for
   now). Each group's **Start new report** saves a draft on the device at once,

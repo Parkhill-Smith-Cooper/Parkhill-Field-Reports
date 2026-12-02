@@ -433,6 +433,9 @@ export type CaReportContent = {
   captureSheets?: string[];
 };
 
+/** Most sheet tabs (`captureSheets`) a report may have; the API rejects more. */
+export const CA_MAX_REPORT_SHEETS = 500;
+
 /**
  * One "Photo Locations" section of a report: a pin, where it is on its
  * floor plan, and the report's photos taken there. Derived from the draft

@@ -137,8 +137,12 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
   await third.getByRole("button", { name: "Save name" }).click();
   await expect(third.getByTestId("ca-set-sheet-label")).toHaveText("A-102 - Level 2 Floor Plan - East");
 
-  // Add it: rendered on this device and uploaded as a drawing, linked to the set.
-  await third.getByRole("button", { name: "Add" }).click();
+  // Tick it and add it: rendered on this device and uploaded as a drawing, linked to the set.
+  await expect(dialog.getByTestId("ca-add-sheets")).toBeDisabled();
+  await third.getByTestId("ca-set-sheet-label").click();
+  await expect(third.getByRole("checkbox")).toBeChecked();
+  await expect(dialog.getByTestId("ca-sheets-chosen")).toHaveText("1 selected");
+  await dialog.getByTestId("ca-add-sheets").click();
   await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible();
   await expect(page.getByText("PDF page 3 of 3")).toBeVisible();
@@ -169,8 +173,13 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
     "A-101 - Level 1 Floor Plan",
     "A-102 - Level 2 Floor Plan - East",
   ]);
-  await expect(sheetRows(otherDialog).nth(2).getByRole("button", { name: "Added" })).toBeDisabled();
-  await sheetRows(otherDialog).nth(1).getByRole("button", { name: "Add" }).click();
+  // A sheet already added is shown ticked, and cannot be unticked.
+  const addedRow = sheetRows(otherDialog).nth(2);
+  await expect(addedRow.getByRole("checkbox")).toBeChecked();
+  await expect(addedRow.getByRole("checkbox")).toBeDisabled();
+  await expect(addedRow.getByTestId("ca-set-sheet-added")).toBeVisible();
+  await sheetRows(otherDialog).nth(1).getByTestId("ca-set-sheet-label").click();
+  await otherDialog.getByTestId("ca-add-sheets").click();
   await expect(second.getByRole("dialog")).toHaveCount(0, { timeout: 30_000 });
   await expect(second.getByText("PDF page 2 of 3")).toBeVisible();
   await other.close();
@@ -246,6 +255,52 @@ test("the CA application's drawing set syncs on its own: a new report opens on i
     },
   });
   expect(refused.status()).toBe(400);
+});
+
+test("a project entered by hand gets no CA drawings; its uploaded sheets are ticked and added together", async ({ page, context }, info) => {
+  // Numbered DC-…, which MOCK Document Control publishes a set for: a project
+  // typed in by hand still gets nothing from the CA application.
+  const project = `DC-${num("HAND", info.project.name)}`;
+  await createCaProject(page.request, project, "E2E Hand Project", "manual");
+  await startCaReport(page, project);
+
+  await expect(page.getByText("No floor plans yet")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("ca-report-drawing-set")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add drawing" }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByTestId("ca-drawings-not-linked")).toBeVisible();
+  await expect(dialog.getByTestId("ca-offered-drawings")).toHaveCount(0);
+  await expect(dialog.getByTestId("ca-check-drawing-updates")).toHaveCount(0);
+  await expect(sheetRows(dialog)).toHaveCount(0);
+  expect(await serverSets(page.request, project)).toEqual([]);
+  // Nor can a CA file be fetched for it directly.
+  const direct = await page.request.get(`/api/ca/projects/${project}/source-drawings?ref=mock-sheet-a101`);
+  expect(direct.status()).toBe(404);
+
+  // Upload its set by hand; Select all ticks every sheet.
+  const pdf = await makeDrawingSet(context);
+  await dialog.getByTestId("ca-drawing-input").setInputFiles({ name: "CD Set.pdf", mimeType: "application/pdf", buffer: pdf });
+  await expect(sheetRows(dialog)).toHaveCount(3, { timeout: 30_000 });
+  const selectAll = dialog.getByTestId("ca-select-all-sheets");
+  await selectAll.click();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(3);
+  await expect(selectAll).toHaveText("Deselect all");
+  await selectAll.click();
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await selectAll.click();
+  await sheetRows(dialog).nth(0).getByTestId("ca-set-sheet-label").click();
+  await expect(sheetRows(dialog).nth(0).getByRole("checkbox")).not.toBeChecked();
+  await expect(dialog.getByTestId("ca-add-sheets")).toHaveText("Add 2 sheets");
+  await dialog.getByTestId("ca-add-sheets").click();
+
+  // Both added, both tabs of the report, the first one shown.
+  await expect(page.getByRole("dialog")).toHaveCount(0, { timeout: 45_000 });
+  await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible();
+  await expect(page.getByText("PDF page 2 of 3")).toBeVisible();
+  await expect.poll(async () => (await serverDrawings(page.request, project)).map((d) => d.page).sort()).toEqual([2, 3]);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  // Still nothing from the CA application.
+  expect((await serverSets(page.request, project)).filter((s) => s.source)).toEqual([]);
 });
 
 test("drawing set without AI: guesses are kept, sheets named by hand, set removed", async ({ page, context }, info) => {

@@ -42,7 +42,8 @@ reference; this is the short list of things that are easy to get wrong.
   `docs/ca-integration-contracts.md`.
 - **Drawing sets sync from ccr on the server** (`src/lib/ca/drawingSync.ts`):
   ccr says which set is current; nothing infers it, and nothing synced is
-  ever deleted. A report records its set (`content.drawingSet`) and keeps it.
+  ever deleted. Only projects picked from a source sync; a hand-entered
+  (`manual`) project gets nothing from ccr (`isLinkedToCaApp`). A report records its set (`content.drawingSet`) and keeps it.
   Synced ids are derived (`src/lib/ca/syncedSets.ts`), never random.
 - **Start Tracking is a placeholder.** Don't add location tracking without a
   decision. See `docs/ca-positioning-research.md`.

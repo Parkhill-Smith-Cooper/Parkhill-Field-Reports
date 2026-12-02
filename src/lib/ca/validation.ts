@@ -10,7 +10,7 @@ import {
   MAX_SHEET_NUMBER,
 } from "@/lib/ca/sheetIndex";
 import { MAX_ZOOM, MIN_ZOOM } from "@/lib/ca/reportLocations";
-import { CA_ITEM_STATUSES, type CaReportContent } from "@/types/ca";
+import { CA_ITEM_STATUSES, CA_MAX_REPORT_SHEETS, type CaReportContent } from "@/types/ca";
 
 /**
  * Edge validation for CA request bodies. Each validator returns `null` when
@@ -324,7 +324,7 @@ export function validateReportContent(value: unknown): string | null {
     const sheets = c.captureSheets;
     if (
       !Array.isArray(sheets) ||
-      sheets.length > MAX_ITEMS ||
+      sheets.length > CA_MAX_REPORT_SHEETS ||
       !sheets.every((id) => isValidGeneratedId(id))
     ) {
       return "Invalid capture sheets.";

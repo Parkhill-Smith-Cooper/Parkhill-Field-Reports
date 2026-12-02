@@ -14,7 +14,7 @@ import {
   useListCollection,
 } from "@chakra-ui/react";
 import { useState } from "react";
-import { LuPlus } from "react-icons/lu";
+import { LuArrowLeft, LuPencil, LuPlus } from "react-icons/lu";
 
 import { FormField } from "@/components/FormField";
 import { notifyError, toaster } from "@/components/ui/toaster";
@@ -45,8 +45,13 @@ const ALREADY_CREATED_TIP = "Already created in Field Reports";
  * instead, with a notice. Projects that already exist here stay in the list,
  * greyed out with a tip, so nobody wonders where theirs went.
  *
- * Manual entry is offered only when no source answers, so a broken upstream
- * connection never blocks field work.
+ * A project that is not in the list can be entered by hand ("Project not
+ * listed?"), with whatever was typed in the search as its number. Manual
+ * entry is also where the dialog opens when no source answers, so a broken
+ * upstream connection never blocks field work. A project entered by hand is
+ * not linked to the CA application: no drawing set comes in for it, and its
+ * drawings are uploaded. Typing the number of a listed project offers to
+ * pick it from the list instead, so its drawings do come in.
  */
 export function CaNewProjectDialog({
   onCreated,
@@ -60,6 +65,10 @@ export function CaNewProjectDialog({
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [fellBackFrom, setFellBackFrom] = useState<CaSourceProject["source"] | null>(null);
   const [selected, setSelected] = useState<CaSourceProjectOffer | null>(null);
+  /** Every project the source offered (the combobox shows a filtered page of them). */
+  const [offers, setOffers] = useState<CaSourceProjectOffer[]>([]);
+  /** What is typed in the project search, carried into manual entry. */
+  const [query, setQuery] = useState("");
   const [manual, setManual] = useState({ projectNumber: "", name: "", client: "" });
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -85,6 +94,7 @@ export function CaNewProjectDialog({
       setSourceKind(result.source);
       setFellBackFrom(result.fellBackFrom ?? null);
       set(result.projects);
+      setOffers(result.projects);
       if (result.notice && !result.source) setSourceError(result.notice);
       // Manual entry only when no source answered.
       if (!result.source) setMode("manual");
@@ -101,9 +111,42 @@ export function CaNewProjectDialog({
     setOpen(false);
     setSelected(null);
     setManual({ projectNumber: "", name: "", client: "" });
+    setQuery("");
     setTouched(false);
     filter("");
   }
+
+  /**
+   * "Project not listed?": manual entry, with the search text as the number
+   * when it looks like one. The current search wins over a number typed on an
+   * earlier visit to manual entry.
+   */
+  function enterManually() {
+    const typed = query.trim();
+    setManual((m) => ({
+      ...m,
+      projectNumber: PROJECT_NUMBER_PATTERN.test(typed) ? typed : m.projectNumber,
+    }));
+    setSelected(null);
+    setTouched(false);
+    setMode("manual");
+  }
+
+  /** Back to the list from manual entry, optionally with a project picked. */
+  function backToList(pick: CaSourceProjectOffer | null = null) {
+    setSelected(pick);
+    setTouched(false);
+    // The search box starts empty again, so the whole list is shown.
+    setQuery("");
+    filter("");
+    setMode("source");
+  }
+
+  // A number typed by hand that the source lists: better picked from the list.
+  const listedMatch =
+    mode === "manual" && sourceKind
+      ? offers.find((p) => p.projectNumber.toLowerCase() === manual.projectNumber.trim().toLowerCase()) ?? null
+      : null;
 
   const numberValid = PROJECT_NUMBER_PATTERN.test(manual.projectNumber.trim());
   const nameValid = manual.name.trim().length > 0;
@@ -186,60 +229,98 @@ export function CaNewProjectDialog({
                 )}
 
                 {mode === "source" && sourceKind ? (
-                  <FormField
-                    label="Project"
-                    required
-                    helperText={`Search ${SOURCE_NAMES[sourceKind]} by project number or name. Greyed-out projects already exist here.`}
-                  >
-                    <Combobox.Root
-                      collection={collection}
-                      value={selected ? [selected.projectNumber] : []}
-                      onValueChange={(e) => setSelected(e.items[0] ?? null)}
-                      onInputValueChange={(e) => filter(e.inputValue)}
-                      openOnClick
-                      disabled={loading}
-                      width="full"
-                      size="lg"
+                  <>
+                    <FormField
+                      label="Project"
+                      required
+                      helperText={`Search ${SOURCE_NAMES[sourceKind]} by project number or name. Greyed-out projects already exist here.`}
                     >
-                      <Combobox.Control>
-                        <Combobox.Input
-                          placeholder={loading ? "Loading projects…" : "Select a project"}
-                          autoCorrect="off"
-                          spellCheck={false}
-                        />
-                        <Combobox.IndicatorGroup>
-                          <Combobox.ClearTrigger />
-                          <Combobox.Trigger />
-                        </Combobox.IndicatorGroup>
-                      </Combobox.Control>
-                      <Combobox.Positioner>
-                        <Combobox.Content>
-                          <Combobox.Empty>No matching projects</Combobox.Empty>
-                          {collection.items.map((p) => (
-                            <Combobox.Item
-                              item={p}
-                              key={p.projectNumber}
-                              title={p.alreadyCreated ? ALREADY_CREATED_TIP : undefined}
-                              data-already-created={p.alreadyCreated || undefined}
-                              _disabled={{ opacity: 0.5, cursor: "not-allowed" }}
-                            >
-                              <Stack gap="0">
-                                <Combobox.ItemText>{optionLabel(p)}</Combobox.ItemText>
-                                {p.alreadyCreated && (
-                                  <Text fontSize="xs" color="fg.muted">
-                                    {ALREADY_CREATED_TIP}
-                                  </Text>
-                                )}
+                      <Combobox.Root
+                        collection={collection}
+                        value={selected ? [selected.projectNumber] : []}
+                        onValueChange={(e) => setSelected(e.items[0] ?? null)}
+                        onInputValueChange={(e) => {
+                          filter(e.inputValue);
+                          setQuery(e.inputValue);
+                        }}
+                        openOnClick
+                        disabled={loading}
+                        width="full"
+                        size="lg"
+                      >
+                        <Combobox.Control>
+                          <Combobox.Input
+                            placeholder={loading ? "Loading projects…" : "Select a project"}
+                            autoCorrect="off"
+                            spellCheck={false}
+                          />
+                          <Combobox.IndicatorGroup>
+                            <Combobox.ClearTrigger />
+                            <Combobox.Trigger />
+                          </Combobox.IndicatorGroup>
+                        </Combobox.Control>
+                        <Combobox.Positioner>
+                          <Combobox.Content>
+                            <Combobox.Empty>
+                              <Stack gap="2" align="flex-start">
+                                <Text>No matching projects.</Text>
+                                {/* In the list itself: the open list covers the button below it. */}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={enterManually}
+                                  data-testid="ca-enter-unlisted-project"
+                                >
+                                  <LuPencil /> Enter {PROJECT_NUMBER_PATTERN.test(query.trim()) ? query.trim() : "it"} manually
+                                </Button>
                               </Stack>
-                              <Combobox.ItemIndicator />
-                            </Combobox.Item>
-                          ))}
-                        </Combobox.Content>
-                      </Combobox.Positioner>
-                    </Combobox.Root>
-                  </FormField>
+                            </Combobox.Empty>
+                            {collection.items.map((p) => (
+                              <Combobox.Item
+                                item={p}
+                                key={p.projectNumber}
+                                title={p.alreadyCreated ? ALREADY_CREATED_TIP : undefined}
+                                data-already-created={p.alreadyCreated || undefined}
+                                _disabled={{ opacity: 0.5, cursor: "not-allowed" }}
+                              >
+                                <Stack gap="0">
+                                  <Combobox.ItemText>{optionLabel(p)}</Combobox.ItemText>
+                                  {p.alreadyCreated && (
+                                    <Text fontSize="xs" color="fg.muted">
+                                      {ALREADY_CREATED_TIP}
+                                    </Text>
+                                  )}
+                                </Stack>
+                                <Combobox.ItemIndicator />
+                              </Combobox.Item>
+                            ))}
+                          </Combobox.Content>
+                        </Combobox.Positioner>
+                      </Combobox.Root>
+                    </FormField>
+                    <Button
+                      variant="outline"
+                      size="lg"
+                      onClick={enterManually}
+                      disabled={loading}
+                      data-testid="ca-enter-project-manually"
+                    >
+                      <LuPencil /> Project not listed? Enter it manually
+                    </Button>
+                  </>
                 ) : (
                   <>
+                    {sourceKind && (
+                      <Alert.Root status="info" size="sm" data-testid="ca-manual-project-note">
+                        <Alert.Indicator />
+                        <Alert.Content>
+                          <Alert.Description>
+                            A project entered by hand is not linked to {SOURCE_NAMES[sourceKind]}, so no drawing set
+                            comes in for it. You can upload its drawings in a report.
+                          </Alert.Description>
+                        </Alert.Content>
+                      </Alert.Root>
+                    )}
                     <FormField
                       label="Project number"
                       required
@@ -276,6 +357,28 @@ export function CaNewProjectDialog({
                         placeholder="Lubbock ISD"
                       />
                     </FormField>
+                    {listedMatch && (
+                      <Alert.Root status="warning" size="sm" data-testid="ca-manual-project-listed">
+                        <Alert.Indicator />
+                        <Alert.Content>
+                          <Alert.Description>
+                            {listedMatch.alreadyCreated
+                              ? `${listedMatch.projectNumber} already exists in Field Reports.`
+                              : `${listedMatch.projectNumber} is in ${SOURCE_NAMES[sourceKind!]}. Pick it from the list so its drawing set comes in.`}
+                          </Alert.Description>
+                        </Alert.Content>
+                        {!listedMatch.alreadyCreated && (
+                          <Button size="sm" variant="outline" alignSelf="center" onClick={() => backToList(listedMatch)}>
+                            Use the listed project
+                          </Button>
+                        )}
+                      </Alert.Root>
+                    )}
+                    {sourceKind && (
+                      <Button variant="ghost" size="md" alignSelf="flex-start" onClick={() => backToList()}>
+                        <LuArrowLeft /> Back to the project list
+                      </Button>
+                    )}
                   </>
                 )}
               </Stack>

@@ -88,14 +88,21 @@ describe("push body", () => {
 });
 
 describe("push route", () => {
+  // The route pulls in the sync and repository modules; importing them cold
+  // can take longer than a test's 5s under a full parallel run. Import once,
+  // with room to spare. `caConfig` reads the environment on each request, so
+  // stubbing env per test needs no fresh import.
+  let POST: (request: Request) => Promise<Response>;
+  beforeAll(async () => {
+    ({ POST } = await import("@/app/api/ca/integrations/ccr/drawing-sets/route"));
+  }, 60_000);
+
   afterEach(() => {
     vi.unstubAllEnvs();
-    vi.resetModules();
   });
 
   it("answers 503 when not configured, before reading anything", async () => {
     vi.stubEnv("CA_SYNC_TENANT_ID", "");
-    const { POST } = await import("@/app/api/ca/integrations/ccr/drawing-sets/route");
     const response = await POST(new Request("http://x", { method: "POST", body: "{}" }));
     expect(response.status).toBe(503);
   });
@@ -105,7 +112,6 @@ describe("push route", () => {
     vi.stubEnv("CA_SYNC_API_AUDIENCE", AUDIENCE);
     vi.stubEnv("CA_SYNC_ALLOWED_CLIENT_ID", CCR);
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { POST } = await import("@/app/api/ca/integrations/ccr/drawing-sets/route");
     const response = await POST(
       new Request("http://x", { method: "POST", body: JSON.stringify({ projectNumber: "1.10", event: "published" }) }),
     );
