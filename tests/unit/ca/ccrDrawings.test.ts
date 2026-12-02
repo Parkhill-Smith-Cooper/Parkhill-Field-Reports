@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ccrPaths, mapCcrDrawings } from "@/lib/ca/ccrDrawings";
 import { isCaError } from "@/lib/ca/contracts";
@@ -90,7 +90,15 @@ describe("caAppDrawingSource (ccr calls, fetch stubbed)", () => {
     fetchMock.mockReset();
   });
 
-  const source = async () => (await import("@/repositories/ca/sources")).caAppDrawingSource;
+  // The sources module pulls in the repositories; importing it cold can take
+  // longer than a test's 5s under a full parallel run. Import once, with room
+  // to spare. `caConfig` reads the environment on each call, so stubbing env
+  // per test needs no fresh import.
+  let drawingSource: typeof import("@/repositories/ca/sources").caAppDrawingSource;
+  beforeAll(async () => {
+    drawingSource = (await import("@/repositories/ca/sources")).caAppDrawingSource;
+  }, 60_000);
+  const source = async () => drawingSource;
 
   it("lists the current set with an app-only token", async () => {
     fetchMock.mockResolvedValue(Response.json(CCR_LATEST));
