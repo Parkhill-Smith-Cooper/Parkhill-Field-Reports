@@ -158,6 +158,11 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
   - The drawing viewer supports pinch, pan and zoom.
   - **Drop pin** places a pin with one tap. Each pin has a label, a note, and
     any number of photos, taken directly into it or added later.
+  - **Voice typing** (the mic beside a pin's note) uses the browser's own
+    speech recognition (Chrome on Android, Safari on iPhone and iPad;
+    `src/lib/ca/dictation.ts`). Spoken text is added to the note, which saves
+    like typed text. The mic is hidden where the browser has no recognizer
+    and disabled offline; the keyboard's own dictation works either way.
   - Sheets can be marked superseded and are never deleted.
 - **Site Route.**
   - Shows pins ordered by their first photo's time, joined by a dashed
@@ -344,6 +349,9 @@ Summary of [docs/ca-positioning-research.md](docs/ca-positioning-research.md):
   connection.
 - **Conflicts:** concurrent edits to the same draft from two devices: the
   newer edit wins as a whole; changes are not merged.
+- **Voice typing needs a signal** on most devices: the browser sends the
+  audio to its dictation service (Google or Apple), not to this app. It needs
+  HTTPS and the user's microphone permission.
 - **Rapid capture** is not offered inside the pin sheet. Take photo and Choose
   photos are.
 - **No UI yet** for moving pins or renaming drawings. Renaming is possible

@@ -19,8 +19,12 @@ import { FormField } from "@/components/FormField";
 import { notifyError } from "@/components/ui/toaster";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import type { CaPinView } from "@/hooks/ca/useCaPins";
+import { useOnline } from "@/hooks/ca/useOnline";
+import { useSpeechToText } from "@/hooks/ca/useSpeechToText";
+import { appendDictation, DICTATION_NEEDS_SIGNAL } from "@/lib/ca/dictation";
 
 import { CaCaptureBar } from "./CaCaptureBar";
+import { CaDictationButton } from "./CaDictationButton";
 import { CaPhotoGrid } from "./CaPhotoGrid";
 
 /**
@@ -58,6 +62,15 @@ export function CaPinSheet(props: {
   );
 }
 
+const NOTE_MAX = 2000;
+
+function noteHelper(dictation: { supported: boolean; listening: boolean; interim: string }, online: boolean) {
+  if (!dictation.supported) return undefined;
+  if (dictation.listening) return dictation.interim ? `Listening… ${dictation.interim}` : "Listening… speak now.";
+  if (!online) return DICTATION_NEEDS_SIGNAL;
+  return "Tap the mic to speak your note.";
+}
+
 function PinBody({
   projectNumber,
   pin,
@@ -73,12 +86,15 @@ function PinBody({
   const [note, setNote] = useState(pin.note);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const dictation = useSpeechToText();
+  const online = useOnline();
 
   const here = photos.filter((p) => p.pinId === pin.id);
   const dirty = label !== pin.label || note !== pin.note;
   const name = pin.label || `Pin ${number}`;
 
   async function run(action: () => Promise<unknown>, failure: string, close = false) {
+    dictation.cancel();
     setSaving(true);
     try {
       await action();
@@ -115,8 +131,27 @@ function PinBody({
           <FormField label="Pin label" helperText={`Shown on the drawing and in reports. Leave blank for “Pin ${number}”.`}>
             <Input size="lg" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Mech room 110" />
           </FormField>
-          <FormField label="Note">
-            <Textarea size="lg" value={note} maxLength={2000} autoresize rows={2} onChange={(e) => setNote(e.target.value)} />
+          <FormField label="Note" helperText={noteHelper(dictation, online)}>
+            <HStack w="full" align="flex-start" gap="2">
+              <Textarea
+                flex="1"
+                minW="0"
+                size="lg"
+                value={note}
+                maxLength={NOTE_MAX}
+                autoresize
+                rows={2}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <CaDictationButton
+                testId="ca-dictate-note"
+                supported={dictation.supported}
+                listening={dictation.listening}
+                online={online}
+                onStart={() => dictation.start((text) => setNote((current) => appendDictation(current, text, NOTE_MAX)))}
+                onStop={dictation.stop}
+              />
+            </HStack>
           </FormField>
 
           <Box pt="2">

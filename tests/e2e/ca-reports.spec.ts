@@ -329,6 +329,82 @@ test("a pin with a note and no photos becomes an observation in its report", asy
   await expect(page.getByTestId("ca-unplaced-photos")).toHaveCount(0);
 });
 
+/**
+ * Stands in for the browser's speech recognition: each start() "hears" the
+ * phrase in progress, then the finished phrase, and ends on stop().
+ */
+async function fakeSpeechRecognition(page: Page, phrase: string | null) {
+  await page.addInitScript((spoken) => {
+    const w = window as unknown as Record<string, unknown>;
+    delete w.SpeechRecognition;
+    delete w.webkitSpeechRecognition;
+    if (spoken === null) return;
+    const heard: string = spoken;
+    type Handler = ((event: unknown) => void) | null;
+    class FakeRecognition {
+      lang = "";
+      continuous = false;
+      interimResults = false;
+      onresult: Handler = null;
+      onerror: Handler = null;
+      onend: (() => void) | null = null;
+      start() {
+        const result = (isFinal: boolean, transcript: string) => ({ resultIndex: 0, results: [{ isFinal, 0: { transcript } }] });
+        setTimeout(() => this.onresult?.(result(false, heard.split(" ")[0])), 50);
+        setTimeout(() => this.onresult?.(result(true, heard)), 150);
+      }
+      stop() {
+        setTimeout(() => this.onend?.(), 0);
+      }
+      abort() {
+        this.onend?.();
+      }
+    }
+    w.webkitSpeechRecognition = FakeRecognition;
+  }, phrase);
+}
+
+test("voice typing fills a pin's note, which saves like typed text", async ({ page }, info) => {
+  await fakeSpeechRecognition(page, "duct leak at the ceiling");
+  const project = num("VOICE", info.project.name);
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await importMockSheet(page);
+  const pinSheet = await dropPinAt(page, 0.3, 0.4);
+  const note = pinSheet.getByRole("textbox", { name: "Note" });
+  await note.fill("Level 2.");
+
+  const mic = pinSheet.getByTestId("ca-dictate-note");
+  await expect(mic).toHaveAccessibleName("Start voice typing");
+  // The note fills the row beside the mic, as wide as the label field above it.
+  const labelBox = (await pinSheet.getByLabel("Pin label").boundingBox())!;
+  const noteBox = (await note.boundingBox())!;
+  const micBox = (await mic.boundingBox())!;
+  expect(noteBox.width + micBox.width).toBeGreaterThan(labelBox.width * 0.9);
+  await mic.click();
+  await expect(mic).toHaveAccessibleName("Stop voice typing");
+  await expect(note).toHaveValue("Level 2. Duct leak at the ceiling");
+  await mic.click();
+  await expect(mic).toHaveAccessibleName("Start voice typing");
+
+  await pinSheet.getByRole("button", { name: "Save pin" }).click();
+  await expect(pinSheet).toHaveCount(0);
+  await expect
+    .poll(async () => (await serverPins(page.request, project))[0] as { note?: string } | undefined)
+    .toMatchObject({ note: "Level 2. Duct leak at the ceiling" });
+});
+
+test("no mic where the browser has no speech recognition", async ({ page }, info) => {
+  await fakeSpeechRecognition(page, null);
+  const project = num("NOVOICE", info.project.name);
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await importMockSheet(page);
+  const pinSheet = await dropPinAt(page, 0.3, 0.4);
+  await expect(pinSheet.getByRole("textbox", { name: "Note" })).toBeVisible();
+  await expect(pinSheet.getByTestId("ca-dictate-note")).toHaveCount(0);
+});
+
 test("photo panel: photos grouped by pin, selected and dragged onto photo boxes", async ({ page }, info) => {
   const project = num("PANEL", info.project.name);
   await createCaProject(page.request, project);
