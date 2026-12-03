@@ -203,7 +203,13 @@ export function createMockCaRepository(options: {
           return clone(existing);
         }
         table[pin.id] = existing
-          ? { ...clone(pin), createdAt: existing.createdAt, createdBy: existing.createdBy }
+          ? {
+              ...clone(pin),
+              createdAt: existing.createdAt,
+              createdBy: existing.createdBy,
+              // The report a pin was dropped in is fixed by its first sync.
+              ...(existing.reportId ? { reportId: existing.reportId } : {}),
+            }
           : clone(pin);
         persist();
         return clone(table[pin.id]);

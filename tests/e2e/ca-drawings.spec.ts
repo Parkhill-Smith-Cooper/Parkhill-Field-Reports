@@ -87,6 +87,14 @@ async function makeDrawingSet(context: BrowserContext): Promise<Buffer> {
 
 const sheetRows = (dialog: Locator) => dialog.getByTestId("ca-set-sheet");
 
+/** Sets start collapsed in the dialog: opens the (only) one. */
+async function expandSet(dialog: Locator) {
+  const toggle = dialog.getByTestId("ca-set-toggle");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: 30_000 });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
 async function serverSets(request: APIRequestContext, projectNumber: string) {
   const response = await request.get(`/api/ca/projects/${encodeURIComponent(projectNumber)}/drawing-sets`);
   return (
@@ -117,6 +125,7 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByTestId("ca-drawing-input")).toHaveAttribute("accept", /application\/pdf/);
   await dialog.getByTestId("ca-drawing-input").setInputFiles({ name: "CD Set.pdf", mimeType: "application/pdf", buffer: pdf });
+  await expandSet(dialog);
 
   // Every page is a sheet, labelled <sheet number> - <sheet name>.
   await expect(sheetRows(dialog)).toHaveCount(3, { timeout: 30_000 });
@@ -128,6 +137,15 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
   await expect
     .poll(async () => (await serverSets(page.request, project))[0]?.sheets.map((s) => s.naming))
     .toEqual(["ai", "ai", "ai"]);
+
+  // A set collapses and expands from its header.
+  const toggle = dialog.getByTestId("ca-set-toggle");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(sheetRows(dialog)).toHaveCount(0);
+  await expect(dialog.getByTestId("ca-add-sheets")).toHaveCount(0);
+  await toggle.click();
+  await expect(sheetRows(dialog)).toHaveCount(3);
 
   // Correct a name.
   const third = sheetRows(dialog).nth(2);
@@ -168,6 +186,7 @@ test("drawing set: stored on the server, named by AI, edited, and shared across 
   await startCaReport(second, project);
   await second.getByRole("button", { name: "Add drawing" }).first().click();
   const otherDialog = second.getByRole("dialog");
+  await expandSet(otherDialog);
   await expect(otherDialog.getByTestId("ca-set-sheet-label")).toHaveText([
     "G-001 - Cover Sheet",
     "A-101 - Level 1 Floor Plan",
@@ -280,6 +299,7 @@ test("a project entered by hand gets no CA drawings; its uploaded sheets are tic
   // Upload its set by hand; Select all ticks every sheet.
   const pdf = await makeDrawingSet(context);
   await dialog.getByTestId("ca-drawing-input").setInputFiles({ name: "CD Set.pdf", mimeType: "application/pdf", buffer: pdf });
+  await expandSet(dialog);
   await expect(sheetRows(dialog)).toHaveCount(3, { timeout: 30_000 });
   const selectAll = dialog.getByTestId("ca-select-all-sheets");
   await selectAll.click();
@@ -318,6 +338,7 @@ test("drawing set without AI: guesses are kept, sheets named by hand, set remove
   await page.getByRole("button", { name: "Add drawing" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByTestId("ca-drawing-input").setInputFiles({ name: "CD Set.pdf", mimeType: "application/pdf", buffer: pdf });
+  await expandSet(dialog);
 
   await expect(dialog.getByTestId("ca-set-naming")).toContainText("Automatic sheet naming is not set up", { timeout: 30_000 });
   // The sheet numbers were still read from the title blocks on the device.

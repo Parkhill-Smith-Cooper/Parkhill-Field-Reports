@@ -17,9 +17,11 @@ import {
   Spinner,
   Stack,
   Text,
+  chakra,
 } from "@chakra-ui/react";
 import { useEffect, useRef, useState } from "react";
 import {
+  LuChevronDown,
   LuDownload,
   LuEllipsisVertical,
   LuFileUp,
@@ -579,6 +581,8 @@ function SheetSetSection({
   onRemove?: () => void;
 }) {
   const [filter, setFilter] = useState("");
+  /** The set's sheets are shown. Collapsed until its header is clicked. */
+  const [open, setOpen] = useState(false);
   /** Ticked pages. Sheets already added are shown ticked, but are not in here. */
   const [chosen, setChosen] = useState<Set<number>>(() => new Set());
   const query = filter.trim().toLowerCase();
@@ -615,7 +619,24 @@ function SheetSetSection({
   return (
     <Stack gap="3" data-testid="ca-sheet-set">
       <HStack justify="space-between" gap="2" align="flex-start">
-        <Box minW="0">
+        <chakra.button
+          type="button"
+          display="flex"
+          gap="2"
+          alignItems="flex-start"
+          flex="1"
+          minW="0"
+          textAlign="start"
+          cursor="pointer"
+          borderRadius="sm"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          data-testid="ca-set-toggle"
+        >
+          <Box flexShrink="0" mt="1" transition="transform 0.15s" transform={open ? undefined : "rotate(-90deg)"}>
+            <LuChevronDown aria-hidden />
+          </Box>
+          <Box minW="0">
           <HStack gap="2" wrap="wrap">
             <Text fontWeight="semibold">
               {set.source ? `Drawing set from the CA application${set.title ? `: ${set.title}` : ""}` : "Uploaded drawing set"}
@@ -630,8 +651,10 @@ function SheetSetSection({
           <Text fontSize="sm" color="fg.muted" wordBreak="break-all">
             {set.fileName}
             {isSetIndexed(set) ? ` · ${set.pageCount} sheet${set.pageCount === 1 ? "" : "s"}` : ""}
+            {added.size > 0 ? ` · ${added.size} added` : ""}
           </Text>
-        </Box>
+          </Box>
+        </chakra.button>
         {onRemove && (
         <Menu.Root>
           <Menu.Trigger asChild>
@@ -652,6 +675,8 @@ function SheetSetSection({
         )}
       </HStack>
 
+      {open && (
+      <>
       {!isSetIndexed(set) && (
         <HStack gap="2" data-testid="ca-set-indexing">
           {indexing && "failed" in indexing ? (
@@ -732,8 +757,8 @@ function SheetSetSection({
       </Stack>
 
       {set.sheets.length > 0 && (
-        // Kept in view while scrolling a long set.
-        <Box position="sticky" bottom="0" bg="bg" pt="2" pb="1" zIndex="1">
+        // At the end of its set's list, not pinned to the dialog.
+        <Box pt="2" pb="1">
           <Button
             colorPalette="brand"
             size="lg"
@@ -748,6 +773,8 @@ function SheetSetSection({
             {picked.length > 1 ? `Add ${picked.length} sheets` : "Add sheet"}
           </Button>
         </Box>
+      )}
+      </>
       )}
     </Stack>
   );

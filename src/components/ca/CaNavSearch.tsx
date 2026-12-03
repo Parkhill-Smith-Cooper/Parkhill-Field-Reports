@@ -3,7 +3,9 @@
 import { Box, IconButton, Input, InputGroup, Spinner, Stack, Text } from "@chakra-ui/react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { LuFileText, LuFolder, LuSearch, LuX } from "react-icons/lu";
+import { BsSearch } from "react-icons/bs";
+import { LuFileText, LuFolder, LuSearch } from "react-icons/lu";
+import { MdClose } from "react-icons/md";
 
 import { listAllLocalDrafts } from "@/lib/ca/offline/draftStore";
 import { getCachedProjects, isNetworkFailure } from "@/lib/ca/offline/projectCache";
@@ -193,7 +195,7 @@ function SearchBox() {
   const showPanel = open && searchable;
 
   return (
-    <Box ref={rootRef} position={{ base: "static", md: "relative" }} flex={{ md: "1" }} maxW={{ md: "md" }} minW="0">
+    <Box ref={rootRef} position={{ base: "static", md: "relative" }} flex={{ md: "1" }} maxW={{ md: "420px" }} mx={{ md: 6 }} minW="0">
       {/* Phones: an icon that opens the search row. */}
       <IconButton
         display={{ base: expanded ? "none" : "inline-flex", md: "none" }}
@@ -221,18 +223,20 @@ function SearchBox() {
         zIndex="dropdown"
       >
         <InputGroup
-          startElement={<LuSearch />}
+          startElement={<BsSearch />}
           endElement={
             query ? (
-              <IconButton aria-label="Clear search" variant="ghost" size="xs" onClick={() => change("")}>
-                <LuX />
+              <IconButton aria-label="Clear search" variant="ghost" size="xs" borderRadius="full" onClick={() => change("")}>
+                <MdClose />
               </IconButton>
             ) : undefined
           }
         >
           <Input
             ref={inputRef}
-            size="lg"
+            size="sm"
+            borderRadius="full"
+            variant="subtle"
             type="search"
             role="combobox"
             aria-label="Search projects and reports"

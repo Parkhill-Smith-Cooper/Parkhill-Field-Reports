@@ -216,7 +216,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   async function onDrop(x: number, y: number) {
     if (!drawing) return;
     try {
-      const pin = await dropPin(drawing.id, x, y);
+      const pin = await dropPin(drawing.id, x, y, reportId);
       setDropMode(false);
       setOpenPinId(pin.id);
     } catch (error) {

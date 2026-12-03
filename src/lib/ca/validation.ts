@@ -92,6 +92,7 @@ export function validatePin(body: unknown): string | null {
   }
   if (!isStr(body.label, 120)) return "Pin label must be 120 characters or fewer.";
   if (!isStr(body.note, 2000)) return "Pin note must be 2,000 characters or fewer.";
+  if (body.reportId !== undefined && !isValidGeneratedId(body.reportId)) return "Invalid report id.";
   if (!isIsoDateTime(body.createdAt) || !isIsoDateTime(body.clientUpdatedAt)) {
     return "Invalid pin timestamps.";
   }

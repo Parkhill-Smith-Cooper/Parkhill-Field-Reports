@@ -66,6 +66,44 @@ export function itemsFromPhotos(input: {
   return items;
 }
 
+type NotePin = SourcePin & { createdAt: string; reportId?: string; deleted?: boolean };
+
+/**
+ * Pins dropped in this report with a label or note but no photos in it: each
+ * is an observation without photos, and is offered to the report like an
+ * unplaced photo. Pins already behind an item are left out. Oldest first.
+ */
+export function pinsWithoutPhotos<P extends NotePin>(input: {
+  pins: P[];
+  reportId: string;
+  /** Pins with photos in this report: those come in with their photos. */
+  pinsWithPhotos: Set<string>;
+  items: Pick<CaReportItem, "pinId">[];
+}): P[] {
+  const used = new Set(input.items.map((i) => i.pinId).filter(Boolean));
+  return input.pins
+    .filter(
+      (p) =>
+        !p.deleted &&
+        p.reportId === input.reportId &&
+        (p.label.trim() || p.note.trim()) &&
+        !used.has(p.id) &&
+        !input.pinsWithPhotos.has(p.id),
+    )
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/** One observation item per pin, without photos; the description is the pin's name and note. */
+export function itemsFromPins(input: { pins: SourcePin[]; pinNames: Map<string, string>; newId: () => string }): CaReportItem[] {
+  return input.pins.map((pin) => ({
+    id: input.newId(),
+    status: "in-progress",
+    description: [input.pinNames.get(pin.id) ?? pin.label, pin.note.trim()].filter(Boolean).join(": "),
+    photos: [],
+    pinId: pin.id,
+  }));
+}
+
 /** Moves an element up or down by one; out-of-range moves leave the list unchanged. */
 export function move<T>(list: T[], index: number, delta: -1 | 1): T[] {
   const target = index + delta;

@@ -6,6 +6,7 @@ import {
   importMockSheet,
   makeJpeg,
   openReportStep,
+  serverPins,
   startCaReport,
   waitForOfflineReady,
 } from "./fixtures/ca";
@@ -288,6 +289,44 @@ test("photo boxes on the template: take or choose a photo in place", async ({ pa
   await expect(doc.getByText("Taken from the report")).toBeVisible();
   await expect(doc.locator(".pphoto.has img")).toHaveCount(1);
   await expect(doc.getByText("Slab pour complete at Area B.")).toBeVisible();
+});
+
+test("a pin with a note and no photos becomes an observation in its report", async ({ page }, info) => {
+  const project = num("NOTEPIN", info.project.name);
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await importMockSheet(page);
+  const pinSheet = await dropPinAt(page, 0.3, 0.4);
+  await expect(pinSheet.getByText("Photos at this pin (0)")).toBeVisible();
+  await pinSheet.getByLabel("Note").fill("Missing firestop at duct penetration.");
+  await pinSheet.getByRole("button", { name: "Save pin" }).click();
+  await expect(pinSheet).toHaveCount(0);
+  // Recorded with the report it was dropped in.
+  await expect
+    .poll(async () => (await serverPins(page.request, project))[0] as { note?: string; reportId?: string } | undefined)
+    .toMatchObject({ note: "Missing firestop at duct penetration.", reportId: expect.stringMatching(/^carep_/) });
+
+  await openReportStep(page, "Report");
+  const banner = page.getByTestId("ca-unplaced-photos");
+  await expect(banner).toContainText("1 pin note from Capture is not in the report yet.");
+  await banner.getByRole("button", { name: "Add to report" }).click();
+  await expect(banner).toHaveCount(0);
+  await expect(page.getByTestId("ca-editor-item")).toHaveCount(1);
+  await expect(page.getByLabel("Item 001 description")).toHaveText("Pin 1: Missing firestop at duct penetration.");
+  await expect(page.getByTestId("ca-editor-item").locator(".photo.has")).toHaveCount(0);
+  // Saved to the server's draft, without photos.
+  const reportId = new URL(page.url()).searchParams.get("report")!;
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(`/api/ca/projects/${project}/reports/${reportId}`);
+      return ((await response.json()) as { report: { draft: { items: unknown[] } } }).report.draft.items;
+    }, { timeout: 30_000 })
+    .toMatchObject([{ description: "Pin 1: Missing firestop at duct penetration.", photos: [] }]);
+
+  // Still in the report after a reload, and not offered again.
+  await page.reload();
+  await expect(page.getByTestId("ca-editor-item")).toHaveCount(1);
+  await expect(page.getByTestId("ca-unplaced-photos")).toHaveCount(0);
 });
 
 test("photo panel: photos grouped by pin, selected and dragged onto photo boxes", async ({ page }, info) => {

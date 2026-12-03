@@ -26,7 +26,7 @@ export async function PUT(request: Request, { params }: Params) {
     const body = await request.json().catch(() => null);
     const problem = validatePin(body);
     if (problem) return apiError(problem, 400);
-    const b = body as Pick<CaPin, "drawingId" | "x" | "y" | "label" | "note" | "createdAt" | "clientUpdatedAt" | "deleted">;
+    const b = body as Pick<CaPin, "drawingId" | "x" | "y" | "label" | "note" | "reportId" | "createdAt" | "clientUpdatedAt" | "deleted">;
 
     const repo = getCaRepository();
     if (!(await repo.projects.get(p.projectNumber))) {
@@ -44,6 +44,8 @@ export async function PUT(request: Request, { params }: Params) {
       y: b.y,
       label: b.label.trim(),
       note: b.note,
+      // Kept from the first sync by the repository.
+      ...(b.reportId ? { reportId: b.reportId } : {}),
       createdAt: b.createdAt,
       createdBy: await currentUser(),
       clientUpdatedAt: b.clientUpdatedAt,

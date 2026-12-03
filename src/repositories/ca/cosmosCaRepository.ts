@@ -314,6 +314,8 @@ export function createCosmosCaRepository(containers: CaCosmosContainers): CaRepo
           ...incoming,
           createdAt: existing.createdAt,
           createdBy: existing.createdBy,
+          // The report a pin was dropped in is fixed by its first sync.
+          ...(existing.reportId ? { reportId: existing.reportId } : {}),
         }));
       },
     },

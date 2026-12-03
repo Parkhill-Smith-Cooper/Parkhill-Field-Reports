@@ -34,7 +34,7 @@ async function writeAndQueue(pin: LocalPin): Promise<void> {
 /** Drops a new pin at `x`,`y` (fractions of the sheet) and returns it. */
 export async function createPin(
   projectNumber: string,
-  fields: Pick<LocalPin, "drawingId" | "x" | "y"> & Partial<Pick<LocalPin, "label" | "note">>,
+  fields: Pick<LocalPin, "drawingId" | "x" | "y"> & Partial<Pick<LocalPin, "label" | "note" | "reportId">>,
 ): Promise<LocalPin> {
   const now = new Date().toISOString();
   const pin: LocalPin = {
@@ -45,6 +45,7 @@ export async function createPin(
     y: clamp(fields.y),
     label: fields.label ?? "",
     note: fields.note ?? "",
+    ...(fields.reportId ? { reportId: fields.reportId } : {}),
     createdAt: now,
     clientUpdatedAt: now,
     syncState: "pending",

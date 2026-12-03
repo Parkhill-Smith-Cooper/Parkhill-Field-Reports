@@ -163,6 +163,7 @@ export function createSyncEngine(deps: {
       y: pin.y,
       label: pin.label,
       note: pin.note,
+      ...(pin.reportId ? { reportId: pin.reportId } : {}),
       createdAt: pin.createdAt,
       clientUpdatedAt: pin.clientUpdatedAt,
       ...(pin.deleted ? { deleted: true } : {}),

@@ -70,6 +70,16 @@ describe.each(implementations)("CA repository contract: %s", (_name, make) => {
     expect(p).toMatchObject({ label: "b", createdBy: "engineer@parkhill.com" });
   });
 
+  it("pins: the report a pin was dropped in is kept from its first sync", async () => {
+    const repo = await withProject();
+    await repo.pins.upsert(pin("capin_1", { reportId: "carep_a" }));
+    await repo.pins.upsert(pin("capin_1", { reportId: "carep_b", clientUpdatedAt: "2026-07-15T00:00:00.000Z" }));
+    await repo.pins.upsert(pin("capin_2", {}));
+    const list = await repo.pins.list(PROJECT);
+    expect(list.find((p) => p.id === "capin_1")?.reportId).toBe("carep_a");
+    expect(list.find((p) => p.id === "capin_2")).not.toHaveProperty("reportId");
+  });
+
   it("reports: numbered per project, idempotent create, newer draft wins", async () => {
     const repo = await withProject();
     const a = await repo.reports.create(reportInput("carep_a"));

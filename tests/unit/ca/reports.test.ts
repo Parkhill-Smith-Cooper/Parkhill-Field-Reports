@@ -7,7 +7,15 @@ import { issueReport } from "@/lib/ca/issueReport";
 import { resetCaDbForTests } from "@/lib/ca/offline/db";
 import { draftHasPendingSync, getLocalDraft, saveLocalDraft } from "@/lib/ca/offline/draftStore";
 import { createSyncEngine, type SyncTransport } from "@/lib/ca/offline/syncEngine";
-import { formatLongDate, formatTime, itemsFromPhotos, move, photoRows } from "@/lib/ca/reportLayout";
+import {
+  formatLongDate,
+  formatTime,
+  itemsFromPhotos,
+  itemsFromPins,
+  move,
+  photoRows,
+  pinsWithoutPhotos,
+} from "@/lib/ca/reportLayout";
 import { createMockCaRepository } from "@/repositories/ca/mockCaRepository";
 import type { ReportPutBody } from "@/services/ca/reportService";
 
@@ -62,6 +70,43 @@ describe("create report from selected photos", () => {
     ]);
     expect(items[1].photos[1]).toEqual({ photoId: "p4", caption: "gym 2" });
     expect(items.every((i) => i.status === "in-progress")).toBe(true);
+  });
+});
+
+describe("pins with a note but no photos", () => {
+  const at = (n: number) => `2026-07-14T1${n}:00:00Z`;
+  const pins = [
+    { id: "later", label: "", note: "Missing firestop", reportId: "carep_1", createdAt: at(3) },
+    { id: "first", label: "Mech room 110", note: "", reportId: "carep_1", createdAt: at(1) },
+    { id: "blank", label: " ", note: "", reportId: "carep_1", createdAt: at(2) },
+    { id: "photos", label: "Gym", note: "x", reportId: "carep_1", createdAt: at(2) },
+    { id: "used", label: "Hall", note: "x", reportId: "carep_1", createdAt: at(2) },
+    { id: "gone", label: "Old", note: "x", reportId: "carep_1", createdAt: at(2), deleted: true },
+    { id: "other", label: "Roof", note: "x", reportId: "carep_2", createdAt: at(2) },
+    { id: "older", label: "Lobby", note: "x", createdAt: at(2) },
+  ];
+
+  it("offers this report's pins with a label or note, no photos, not yet an item, oldest first", () => {
+    const offered = pinsWithoutPhotos({
+      pins,
+      reportId: "carep_1",
+      pinsWithPhotos: new Set(["photos"]),
+      items: [{ pinId: "used" }, {}],
+    });
+    expect(offered.map((p) => p.id)).toEqual(["first", "later"]);
+  });
+
+  it("makes one item per pin, without photos, described by its name and note", () => {
+    let n = 0;
+    const items = itemsFromPins({
+      pins: [pins[1], pins[0]],
+      pinNames: new Map([["later", "Pin 3"]]),
+      newId: () => `caitem_${++n}`,
+    });
+    expect(items).toEqual([
+      { id: "caitem_1", status: "in-progress", description: "Mech room 110", photos: [], pinId: "first" },
+      { id: "caitem_2", status: "in-progress", description: "Pin 3: Missing firestop", photos: [], pinId: "later" },
+    ]);
   });
 });
 

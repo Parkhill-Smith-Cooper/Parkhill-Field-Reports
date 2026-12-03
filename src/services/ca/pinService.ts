@@ -5,7 +5,7 @@ import type { CaPin } from "@/types/ca";
 
 export type PinBody = Pick<
   CaPin,
-  "drawingId" | "x" | "y" | "label" | "note" | "createdAt" | "clientUpdatedAt" | "deleted"
+  "drawingId" | "x" | "y" | "label" | "note" | "reportId" | "createdAt" | "clientUpdatedAt" | "deleted"
 >;
 
 const base = (projectNumber: string) => `/api/ca/projects/${encodeURIComponent(projectNumber)}/pins`;

@@ -314,6 +314,12 @@ export type CaPin = {
   y: number;
   label: string;
   note: string;
+  /**
+   * The report the pin was dropped in, fixed by its first sync. Lets that
+   * report offer a pin with a note but no photos as an observation. Absent on
+   * older pins.
+   */
+  reportId?: string;
   createdAt: string;
   createdBy: string;
   clientUpdatedAt: string;

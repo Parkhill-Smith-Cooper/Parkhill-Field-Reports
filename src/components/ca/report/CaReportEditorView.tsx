@@ -26,7 +26,7 @@ import { buildReportLocations } from "@/lib/ca/reportLocations";
 import { reportState } from "@/lib/ca/reportContent";
 import { newCaItemId } from "@/lib/ca/ids";
 import { photosAvailableToReport } from "@/lib/ca/reportPhotos";
-import { formatLongDate, itemsFromPhotos } from "@/lib/ca/reportLayout";
+import { formatLongDate, itemsFromPhotos, itemsFromPins, pinsWithoutPhotos } from "@/lib/ca/reportLayout";
 import { caNavigate, caProjectPath, caReportPrintPath } from "@/lib/ca/routes";
 import { deleteCaReport, issueCaReport } from "@/services/ca/reportService";
 import type { CaReportContent } from "@/types/ca";
@@ -269,17 +269,31 @@ function EditorBody({
   // Photos taken in this report's Capture step that are not in the report yet.
   const used = photoIdsInReport(content);
   const unplaced = photos.filter((p) => p.reportId === reportId && !used.has(p.id));
+  // Pins dropped in this report with only a note: observations without photos.
+  const notePins = pinsWithoutPhotos({
+    pins,
+    reportId,
+    pinsWithPhotos: new Set(photos.filter((p) => p.reportId === reportId && p.pinId).map((p) => p.pinId!)),
+    items: content.items,
+  });
   function addUnplaced() {
-    const added = itemsFromPhotos({ photos: unplaced, pins, pinNames, newId: newCaItemId });
+    const added = [
+      ...itemsFromPhotos({ photos: unplaced, pins, pinNames, newId: newCaItemId }),
+      ...itemsFromPins({ pins: notePins, pinNames, newId: newCaItemId }),
+    ];
     change({ ...content, items: [...content.items, ...added] });
   }
+  const notInReport = [
+    unplaced.length > 0 && `${unplaced.length} photo${unplaced.length === 1 ? "" : "s"}`,
+    notePins.length > 0 && `${notePins.length} pin note${notePins.length === 1 ? "" : "s"}`,
+  ].filter(Boolean);
 
   const urls = new Map(projectPhotos.map((p) => [p.id, p.src]));
   const drawingUrls = new Map(drawings.map((d) => [d.id, d.src]));
   const locations = buildReportLocations({ content, photos: projectPhotos, pins, drawings });
   return (
     <Stack gap="4">
-      {unplaced.length > 0 && (
+      {notInReport.length > 0 && (
         <HStack
           gap="3"
           justify="space-between"
@@ -292,8 +306,8 @@ function EditorBody({
           data-testid="ca-unplaced-photos"
         >
           <Text fontWeight="medium" color="brand.fg">
-            {unplaced.length} photo{unplaced.length === 1 ? "" : "s"} from Capture {unplaced.length === 1 ? "is" : "are"} not
-            in the report yet.
+            {notInReport.join(" and ")} from Capture{" "}
+            {unplaced.length + notePins.length === 1 ? "is" : "are"} not in the report yet.
           </Text>
           <Button colorPalette="brand" size="lg" onClick={addUnplaced}>
             <LuImagePlus /> Add to report
