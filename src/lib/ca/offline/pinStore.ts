@@ -31,18 +31,21 @@ async function writeAndQueue(pin: LocalPin): Promise<void> {
   emitCaLocalChange(pin.projectNumber);
 }
 
-/** Drops a new pin at `x`,`y` (fractions of the sheet) and returns it. */
-export async function createPin(
-  projectNumber: string,
-  fields: Pick<LocalPin, "drawingId" | "x" | "y"> & Partial<Pick<LocalPin, "label" | "note" | "reportId">>,
-): Promise<LocalPin> {
+export type NewPin =
+  /** Dropped on a drawing at `x`,`y` (fractions of the sheet). */
+  | ({ drawingId: string; x: number; y: number } & Partial<Pick<LocalPin, "label" | "note" | "reportId">>)
+  /** A location point not on any drawing ("Add Location Point"): belongs to its report. */
+  | ({ drawingId?: undefined; reportId: string } & Partial<Pick<LocalPin, "label" | "note">>);
+
+/** Creates a pin (on a drawing, or a location point without one) and returns it. */
+export async function createPin(projectNumber: string, fields: NewPin): Promise<LocalPin> {
   const now = new Date().toISOString();
   const pin: LocalPin = {
     id: newCaPinId(),
     projectNumber,
-    drawingId: fields.drawingId,
-    x: clamp(fields.x),
-    y: clamp(fields.y),
+    ...(fields.drawingId !== undefined
+      ? { drawingId: fields.drawingId, x: clamp(fields.x), y: clamp(fields.y) }
+      : {}),
     label: fields.label ?? "",
     note: fields.note ?? "",
     ...(fields.reportId ? { reportId: fields.reportId } : {}),
@@ -69,7 +72,8 @@ function editBaseline(local: LocalPin | undefined, seed: Omit<LocalPin, "syncSta
 }
 
 /**
- * Edits a pin (label, note, position, or `deleted: true`). `seed` is the
+ * Edits a pin (label, note, position, or `deleted: true`). Giving a location
+ * point a `drawingId`, `x` and `y` places it on that drawing. `seed` is the
  * server copy as last fetched: it is the starting point for pins dropped on
  * another device, and for pins changed there since this device synced.
  */

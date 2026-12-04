@@ -209,6 +209,10 @@ export function createMockCaRepository(options: {
               createdBy: existing.createdBy,
               // The report a pin was dropped in is fixed by its first sync.
               ...(existing.reportId ? { reportId: existing.reportId } : {}),
+              // Once placed on a drawing, a pin stays placed.
+              ...(pin.drawingId === undefined && existing.drawingId !== undefined
+                ? { drawingId: existing.drawingId, x: existing.x, y: existing.y }
+                : {}),
             }
           : clone(pin);
         persist();

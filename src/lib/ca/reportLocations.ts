@@ -1,6 +1,6 @@
 import type { CaItemPhoto, CaReportContent, CaReportLocation } from "@/types/ca";
 
-import { numberPins, pinName } from "./pins";
+import { isPlaced, numberPins, pinName } from "./pins";
 
 /**
  * The report's "Photo Locations" pages. Pure, so the browser (draft preview
@@ -8,7 +8,7 @@ import { numberPins, pinName } from "./pins";
  */
 
 type LocPhoto = { id: string; caption: string; pinId?: string; deleted?: boolean };
-type LocPin = { id: string; drawingId: string; createdAt: string; label: string; x: number; y: number; deleted?: boolean };
+type LocPin = { id: string; drawingId?: string; createdAt: string; label: string; x?: number; y?: number; deleted?: boolean };
 type LocDrawing = {
   id: string;
   title: string;
@@ -25,8 +25,9 @@ type LocDrawing = {
  * One section per pin that the report's observation-item photos were taken
  * at, in the order the pins first appear in the report. A photo shows once,
  * with its caption from the report (or the photo's own caption when the
- * report's is blank). Photos with no pin, a deleted pin, or that are not
- * known yet are left out: they have no location to show.
+ * report's is blank). Photos with no pin, a deleted pin, a location point
+ * not placed on a drawing, or that are not known yet are left out: they have
+ * no location to show.
  */
 export function buildReportLocations(input: {
   content: Pick<CaReportContent, "items">;
@@ -36,7 +37,7 @@ export function buildReportLocations(input: {
 }): CaReportLocation[] {
   const photos = new Map(input.photos.filter((p) => !p.deleted).map((p) => [p.id, p]));
   const livePins = input.pins.filter((p) => !p.deleted);
-  const pins = new Map(livePins.map((p) => [p.id, p]));
+  const pins = new Map(livePins.filter(isPlaced).map((p) => [p.id, p]));
   const numbers = numberPins(livePins);
   const drawings = new Map(input.drawings.map((d) => [d.id, d]));
 

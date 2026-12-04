@@ -302,6 +302,11 @@ export type CaPhoto = {
  * A photo-location pin on a drawing. `x` and `y` are fractions (0-1) of the
  * rendered sheet, so a pin stays put at any zoom level or render resolution.
  *
+ * A pin can also be a LOCATION POINT not (yet) on any drawing: no
+ * `drawingId`, `x` or `y` (all three or none), and then `reportId` is
+ * required. It is added with "Add Location Point" when there is no floor
+ * plan, and can be placed on a drawing later. Once placed it stays placed.
+ *
  * A pin's photos are the photos whose `pinId` is this pin's id. The link is
  * stored on the photo only, so it can never disagree with itself when the
  * photo and the pin sync separately.
@@ -309,9 +314,9 @@ export type CaPhoto = {
 export type CaPin = {
   id: string;
   projectNumber: string;
-  drawingId: string;
-  x: number;
-  y: number;
+  drawingId?: string;
+  x?: number;
+  y?: number;
   label: string;
   note: string;
   /**

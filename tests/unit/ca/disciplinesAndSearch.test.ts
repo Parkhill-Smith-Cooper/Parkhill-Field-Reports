@@ -192,6 +192,7 @@ describe("offline: report discipline, author and photos", () => {
     const transport: SyncTransport = {
       putPhoto: async () => ({}),
       putPin: async () => ({}),
+      putDrawing: async () => ({}),
       putReport: async (_p, _id, body) => {
         puts.push(body);
         return {};
@@ -226,6 +227,7 @@ describe("offline: report discipline, author and photos", () => {
         return {};
       },
       putPin: async () => ({}),
+      putDrawing: async () => ({}),
       putReport: async () => ({}),
     };
     const file = new File([new Uint8Array([0xff, 0xd8, 1])], "a.jpg", { type: "image/jpeg" });

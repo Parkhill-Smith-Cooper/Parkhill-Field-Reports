@@ -83,12 +83,18 @@ export function validatePhotoMeta(body: unknown): string | null {
 
 export function validatePin(body: unknown): string | null {
   if (!isObj(body)) return "Pin must be an object.";
-  if (!isValidGeneratedId(body.drawingId)) return "Invalid drawing id.";
-  for (const key of ["x", "y"] as const) {
-    const v = body[key];
-    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1) {
-      return `Pin ${key} must be between 0 and 1.`;
+  const placed = body.drawingId !== undefined || body.x !== undefined || body.y !== undefined;
+  if (placed) {
+    if (!isValidGeneratedId(body.drawingId)) return "Invalid drawing id.";
+    for (const key of ["x", "y"] as const) {
+      const v = body[key];
+      if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1) {
+        return `Pin ${key} must be between 0 and 1.`;
+      }
     }
+  } else if (!isValidGeneratedId(body.reportId)) {
+    // A location point not on a drawing belongs to the report it was added in.
+    return "A location point without a drawing needs its report id.";
   }
   if (!isStr(body.label, 120)) return "Pin label must be 120 characters or fewer.";
   if (!isStr(body.note, 2000)) return "Pin note must be 2,000 characters or fewer.";

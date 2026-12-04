@@ -80,6 +80,25 @@ describe.each(implementations)("CA repository contract: %s", (_name, make) => {
     expect(list.find((p) => p.id === "capin_2")).not.toHaveProperty("reportId");
   });
 
+  it("pins: a location point is stored without a drawing, placed later, and stays placed", async () => {
+    const repo = await withProject();
+    const { drawingId: _d, x: _x, y: _y, ...unplaced } = pin("capin_9", { reportId: "carep_a", label: "Mech room" });
+    void _d;
+    void _x;
+    void _y;
+    await repo.pins.upsert(unplaced);
+    let [p] = await repo.pins.list(PROJECT);
+    expect(p).toMatchObject({ label: "Mech room", reportId: "carep_a" });
+    expect(p.drawingId).toBeUndefined();
+
+    // Placed on a drawing.
+    await repo.pins.upsert(pin("capin_9", { reportId: "carep_a", label: "Mech room", drawingId: "cadwg_1", x: 0.25, y: 0.75, clientUpdatedAt: "2026-07-15T00:00:00.000Z" }));
+    // A later edit from a device that never saw the placement keeps it.
+    await repo.pins.upsert({ ...unplaced, note: "leak", clientUpdatedAt: "2026-07-16T00:00:00.000Z" });
+    [p] = await repo.pins.list(PROJECT);
+    expect(p).toMatchObject({ note: "leak", drawingId: "cadwg_1", x: 0.25, y: 0.75 });
+  });
+
   it("reports: numbered per project, idempotent create, newer draft wins", async () => {
     const repo = await withProject();
     const a = await repo.reports.create(reportInput("carep_a"));

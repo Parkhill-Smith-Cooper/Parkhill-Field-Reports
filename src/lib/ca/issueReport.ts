@@ -83,7 +83,7 @@ export async function issueReport(input: {
     if (!pin && !pins.some((p) => p.id === pinId)) {
       throw new CaConflictError("A pin in this report has not finished uploading. Sync this device, then issue again.");
     }
-    if (pin && !drawingIds.has(pin.drawingId)) {
+    if (pin?.drawingId !== undefined && !drawingIds.has(pin.drawingId)) {
       throw new CaConflictError("A floor plan in this report has not finished uploading. Sync this device, then issue again.");
     }
   }

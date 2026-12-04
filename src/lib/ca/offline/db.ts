@@ -17,6 +17,8 @@ import type { CaDiscipline, CaDrawing, CaDrawingSet, CaPin, CaProject, CaReportC
  * - `photos`    captured photos, including the downscaled JPEG bytes.
  * - `pins`      floor-plan pins, queued for sync like photos.
  * - `drawings`  drawing records and sheet images, cached for offline viewing.
+ *               Also floor plans added on the device offline, queued as
+ *               `drawing` until uploaded (empty `filePath` until then).
  * - `drafts`    report drafts, queued for sync like photos and pins.
  * - `drawingSetIndex` the project's drawing sets (records only, no PDF),
  *               so reports start on the current set and list its sheets
@@ -108,7 +110,8 @@ export type LocalDraft = {
   lastError?: string;
 };
 
-export type OutboxKind = "photo" | "pin" | "draft";
+/** `drawing`: a floor plan added on the device with no signal (drawingStore.ts). */
+export type OutboxKind = "photo" | "pin" | "draft" | "drawing";
 
 export type OutboxEntry = {
   key: string;

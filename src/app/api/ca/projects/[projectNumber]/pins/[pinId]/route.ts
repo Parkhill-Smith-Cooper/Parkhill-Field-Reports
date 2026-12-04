@@ -12,6 +12,10 @@ import type { CaPin } from "@/types/ca";
  * The id is generated on the device when the pin is dropped, so retries land
  * on the same record. The newer `clientUpdatedAt` wins. Deleting is a
  * `deleted: true` edit, so a deletion made offline syncs like any change.
+ *
+ * A location point not on a drawing has no `drawingId`/`x`/`y` (its
+ * `reportId` is required instead). Once a pin is placed it stays placed: the
+ * repository keeps the position if a later edit arrives without one.
  */
 
 type Params = { params: Promise<{ projectNumber: string; pinId: string }> };
@@ -32,16 +36,14 @@ export async function PUT(request: Request, { params }: Params) {
     if (!(await repo.projects.get(p.projectNumber))) {
       return apiError(`Project ${p.projectNumber} was not found.`, 404);
     }
-    if (!(await repo.drawings.get(p.projectNumber, b.drawingId))) {
+    if (b.drawingId && !(await repo.drawings.get(p.projectNumber, b.drawingId))) {
       return apiError("The drawing for this pin was not found.", 404);
     }
 
     const pin = await repo.pins.upsert({
       id: pinId,
       projectNumber: p.projectNumber,
-      drawingId: b.drawingId,
-      x: b.x,
-      y: b.y,
+      ...(b.drawingId ? { drawingId: b.drawingId, x: b.x, y: b.y } : {}),
       label: b.label.trim(),
       note: b.note,
       // Kept from the first sync by the repository.

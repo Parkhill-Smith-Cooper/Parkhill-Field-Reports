@@ -103,7 +103,10 @@ export function useCaPins(projectNumber: string) {
     /** `reportId`: the report it is dropped in, so a pin with only a note can be offered to it. */
     dropPin: (drawingId: string, x: number, y: number, reportId?: string) =>
       createPin(projectNumber, { drawingId, x, y, reportId }),
-    editPin: (id: string, patch: Partial<Pick<LocalPin, "label" | "note" | "x" | "y">>) =>
+    /** "Add Location Point": a pin not on any drawing, belonging to `reportId`. */
+    addPoint: (reportId: string) => createPin(projectNumber, { reportId }),
+    /** Also places a location point, given `drawingId`, `x` and `y` together. */
+    editPin: (id: string, patch: Partial<Pick<LocalPin, "label" | "note" | "drawingId" | "x" | "y">>) =>
       updatePin(id, patch, seedFor(id)),
     deletePin: (id: string) => updatePin(id, { deleted: true }, seedFor(id)),
   };

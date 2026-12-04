@@ -316,6 +316,10 @@ export function createCosmosCaRepository(containers: CaCosmosContainers): CaRepo
           createdBy: existing.createdBy,
           // The report a pin was dropped in is fixed by its first sync.
           ...(existing.reportId ? { reportId: existing.reportId } : {}),
+          // Once placed on a drawing, a pin stays placed.
+          ...(incoming.drawingId === undefined && existing.drawingId !== undefined
+            ? { drawingId: existing.drawingId, x: existing.x, y: existing.y }
+            : {}),
         }));
       },
     },

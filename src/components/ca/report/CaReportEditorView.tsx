@@ -21,7 +21,7 @@ import { useCaReport, useCaReports } from "@/hooks/ca/useCaReports";
 import { caSync } from "@/lib/ca/offline/appSync";
 import { deleteLocalDraft, draftHasPendingSync, getLocalDraft } from "@/lib/ca/offline/draftStore";
 import { groupPhotosByPin, photoIdsInReport, type CaPhotoGroup } from "@/lib/ca/photoGroups";
-import { numberPins, pinName } from "@/lib/ca/pins";
+import { numberPins, pinNameMap } from "@/lib/ca/pins";
 import { buildReportLocations } from "@/lib/ca/reportLocations";
 import { reportState } from "@/lib/ca/reportContent";
 import { newCaItemId } from "@/lib/ca/ids";
@@ -53,7 +53,7 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
   const { drawings } = useCaDrawings(projectNumber);
 
   const numbers = numberPins(pins);
-  const pinNames = new Map(pins.map((p) => [p.id, pinName(p, numbers.get(p.id))]));
+  const pinNames = pinNameMap(pins, numbers);
   const photoGroups = groupPhotosByPin({ photos, pins, pinNumbers: numbers, pinNames, drawings });
   const backHref = caProjectPath(projectNumber, "reports");
 

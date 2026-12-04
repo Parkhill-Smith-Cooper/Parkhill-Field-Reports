@@ -14,6 +14,7 @@ import {
 } from "@/lib/ca/offline/photoStore";
 import { createPin, listLocalPins, mirrorServerPins, updatePin } from "@/lib/ca/offline/pinStore";
 import { backoffMs, createSyncEngine, type SyncTransport } from "@/lib/ca/offline/syncEngine";
+import type { DrawingMeta } from "@/services/ca/drawingService";
 import type { PinBody } from "@/services/ca/pinService";
 import type { ReportPutBody } from "@/services/ca/reportService";
 
@@ -34,7 +35,16 @@ function fakeServer() {
   /** Order in which records arrived, e.g. ["pin:capin_…", "photo:caph_…"]. */
   const arrivals: string[] = [];
   const reports = new Map<string, { draft: ReportPutBody["draft"]; clientUpdatedAt: string; puts: number }>();
+  const drawings = new Map<string, { meta: DrawingMeta; bytes: number; puts: number }>();
   const transport: SyncTransport = {
+    async putDrawing(project, id, meta, sheet) {
+      arrivals.push(`drawing:${id}`);
+      const existing = drawings.get(id);
+      // Idempotent on the id, like the real route.
+      if (!existing) drawings.set(id, { meta, bytes: sheet.size, puts: 1 });
+      else existing.puts += 1;
+      return { ...meta, id, projectNumber: project, filePath: `${project}/drawings/${id}.png`, isCurrent: true, uploadedAt: "2026-12-03T00:00:00.000Z", uploadedBy: "engineer@parkhill.com", url: "https://files/" + id };
+    },
     async putPin(_project, id, body) {
       const existing = pins.get(id);
       arrivals.push(`pin:${id}`);
@@ -66,7 +76,7 @@ function fakeServer() {
       return {};
     },
   };
-  return { photos, pins, reports, arrivals, transport };
+  return { photos, pins, reports, drawings, arrivals, transport };
 }
 
 beforeEach(() => {
@@ -154,6 +164,7 @@ describe("sync engine", () => {
       putPhoto: async () => Promise.reject(httpError(401)),
       putPin: async () => Promise.reject(httpError(401)),
       putReport: async () => Promise.reject(httpError(401)),
+      putDrawing: async () => Promise.reject(httpError(401)),
     };
     const engine = createSyncEngine({ transport, isOnline: () => true });
     await captureFiles(PROJECT, [jpeg("a.jpg"), jpeg("b.jpg")], { downscale: fakeDownscale });

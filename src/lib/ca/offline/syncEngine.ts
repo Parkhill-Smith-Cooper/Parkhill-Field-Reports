@@ -1,10 +1,12 @@
 "use client";
 
+import type { DrawingMeta } from "@/services/ca/drawingService";
 import type { PhotoMeta } from "@/services/ca/photoService";
 import type { PinBody } from "@/services/ca/pinService";
 import type { ReportPutBody } from "@/services/ca/reportService";
 
 import { openCaDb, type OutboxEntry } from "./db";
+import { drawingMetaOf } from "./drawingStore";
 import { emitCaLocalChange } from "./events";
 
 /**
@@ -28,6 +30,8 @@ export type SyncTransport = {
   putPhoto(projectNumber: string, photoId: string, meta: PhotoMeta, file?: Blob): Promise<unknown>;
   putPin(projectNumber: string, pinId: string, body: PinBody): Promise<unknown>;
   putReport(projectNumber: string, reportId: string, body: ReportPutBody): Promise<unknown>;
+  /** Uploads a floor plan added offline; resolves with the server's record. */
+  putDrawing(projectNumber: string, drawingId: string, meta: DrawingMeta, sheet: Blob): Promise<unknown>;
 };
 
 /** Thrown by transports for HTTP failures; anything else counts as network. */
@@ -48,7 +52,11 @@ export type SyncSnapshot = {
   lastError: string | null;
 };
 
-const KIND_ORDER: Record<OutboxEntry["kind"], number> = { pin: 0, photo: 1, draft: 2 };
+/**
+ * Floor plans first (a pin on a drawing the server does not have is refused),
+ * then pins (a photo is filed under its pin), then photos, then drafts.
+ */
+const KIND_ORDER: Record<OutboxEntry["kind"], number> = { drawing: 0, pin: 1, photo: 2, draft: 3 };
 
 const BASE_BACKOFF_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
@@ -150,6 +158,29 @@ export function createSyncEngine(deps: {
     if (!changed) await db.delete("outbox", entry.key);
   }
 
+  async function processDrawing(entry: OutboxEntry): Promise<void> {
+    const db = await openCaDb();
+    const cached = await db.get("drawings", entry.entityId);
+    if (!cached?.blob) {
+      // Nothing left to send (the record or its image is gone).
+      await db.delete("outbox", entry.key);
+      return;
+    }
+    const result = (await deps.transport.putDrawing(
+      cached.projectNumber,
+      cached.id,
+      drawingMetaOf(cached.drawing),
+      cached.blob,
+    )) as { url?: string } & Partial<typeof cached.drawing>;
+    // The server's record replaces the stand-in; the image stays on the device.
+    if (result && typeof result.filePath === "string" && result.id === cached.id) {
+      const { url: _url, ...drawing } = result;
+      void _url;
+      await db.put("drawings", { ...cached, drawing: drawing as typeof cached.drawing, cachedAt: new Date(now()).toISOString() });
+    }
+    await db.delete("outbox", entry.key);
+  }
+
   async function processPin(entry: OutboxEntry): Promise<void> {
     const db = await openCaDb();
     const pin = await db.get("pins", entry.entityId);
@@ -158,9 +189,8 @@ export function createSyncEngine(deps: {
       return;
     }
     await deps.transport.putPin(pin.projectNumber, pin.id, {
-      drawingId: pin.drawingId,
-      x: pin.x,
-      y: pin.y,
+      // A location point not on a drawing has no position.
+      ...(pin.drawingId !== undefined ? { drawingId: pin.drawingId, x: pin.x, y: pin.y } : {}),
       label: pin.label,
       note: pin.note,
       ...(pin.reportId ? { reportId: pin.reportId } : {}),
@@ -234,7 +264,7 @@ export function createSyncEngine(deps: {
     } else if (entry.kind === "pin") {
       const pin = await db.get("pins", entry.entityId);
       if (pin) await db.put("pins", { ...pin, syncState: "error", lastError: message });
-    } else {
+    } else if (entry.kind === "draft") {
       const draft = await db.get("drafts", entry.entityId);
       if (draft) await db.put("drafts", { ...draft, syncState: "error", lastError: message });
     }
@@ -264,6 +294,7 @@ export function createSyncEngine(deps: {
       for (const entry of due) {
         try {
           if (entry.kind === "photo") await processPhoto(entry);
+          else if (entry.kind === "drawing") await processDrawing(entry);
           else if (entry.kind === "pin") await processPin(entry);
           else await processDraft(entry);
         } catch (error) {

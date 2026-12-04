@@ -2,7 +2,8 @@
 
 import type { CaDrawing } from "@/types/ca";
 
-import { openCaDb, type CachedDrawing } from "./db";
+import { openCaDb, outboxKey, type CachedDrawing } from "./db";
+import { isLocalOnlyDrawing } from "./drawingStore";
 
 /**
  * Read cache of the project's drawings for offline use. Drawings are added
@@ -24,7 +25,9 @@ export async function listCachedDrawings(projectNumber: string): Promise<CachedD
  * Mirrors the server's drawing list into the cache. Records are replaced;
  * a sheet image already cached is kept (sheet files are immutable). Images of
  * current sheets that are missing are fetched with `download`, one at a time.
- * Drawings the server no longer lists are removed.
+ * Drawings the server no longer lists are removed, except ones added on this
+ * device that are still waiting to upload. A drawing that was added here
+ * offline keeps its image when the server's record arrives.
  */
 export async function syncDrawingCache(
   projectNumber: string,
@@ -36,12 +39,16 @@ export async function syncDrawingCache(
   const listed = new Set(drawings.map((d) => d.id));
 
   for (const old of cached.values()) {
-    if (!listed.has(old.id)) await db.delete("drawings", old.id);
+    if (listed.has(old.id)) continue;
+    // Not uploaded yet: the server cannot list it.
+    if (await db.get("outbox", outboxKey("drawing", old.id))) continue;
+    await db.delete("drawings", old.id);
   }
 
   for (const { url, ...drawing } of drawings) {
     const existing = cached.get(drawing.id);
-    let blob = existing && existing.drawing.filePath === drawing.filePath ? existing.blob : null;
+    const sameImage = existing && (existing.drawing.filePath === drawing.filePath || isLocalOnlyDrawing(existing.drawing));
+    let blob = sameImage ? existing.blob : null;
     if (!blob && drawing.isCurrent) {
       try {
         blob = await download(url);

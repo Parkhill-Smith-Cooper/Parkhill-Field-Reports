@@ -48,6 +48,14 @@ reference; this is the short list of things that are easy to get wrong.
   ever deleted. Only projects picked from a source sync; a hand-entered
   (`manual`) project gets nothing from ccr (`isLinkedToCaApp`). A report records its set (`content.drawingSet`) and keeps it.
   Synced ids are derived (`src/lib/ca/syncedSets.ts`), never random.
+- **Pins may be unplaced.** A location point is a pin with no `drawingId`,
+  `x` or `y` (all three or none) and a required `reportId`; check with
+  `isPlaced()` (`src/lib/ca/pins.ts`) before using a position. Placing sets
+  all three; nothing un-places a pin (repositories keep a stored position).
+- **Floor plans added offline** are queued as outbox kind `drawing`, which
+  syncs first (`KIND_ORDER`): the pin route refuses a pin on an unknown
+  drawing. Until uploaded the record has an empty `filePath`; drawing-cache
+  refreshes never delete a drawing that is still queued.
 - **Start Tracking is a placeholder.** Don't add location tracking without a
   decision. See `docs/ca-positioning-research.md`.
 

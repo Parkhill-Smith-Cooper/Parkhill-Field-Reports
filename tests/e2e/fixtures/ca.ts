@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
 
 /** Helpers for CA browser tests (mock mode). */
 
@@ -156,4 +156,28 @@ export async function startCaReport(
 /** Moves to one of the open report's steps. */
 export async function openReportStep(page: Page, step: "Capture" | "Report" | "Site Route") {
   await page.getByRole("navigation", { name: "Report steps" }).getByRole("link", { name: step }).click();
+}
+
+/** A real three-page drawing set, made by the browser, with a title block on each page. */
+export async function makeDrawingSet(context: BrowserContext): Promise<Buffer> {
+  const sheet = (number: string, title: string, last = false) => `
+    <div style="position:relative;height:7.9in;${last ? "" : "page-break-after:always"}">
+      <div style="position:absolute;left:0.3in;top:2in;font:40px Arial">${title.toUpperCase()} DRAWING AREA</div>
+      <div style="position:absolute;right:0.2in;bottom:0.2in;width:2.6in;border:2px solid #333;padding:6px;font:12px Arial">
+        <div>SHEET TITLE</div>
+        <div style="font:bold 18px Arial">${title.toUpperCase()}</div>
+        <div>PROJECT NO. 45371.25.01</div>
+        <div style="font:bold 40px Arial">${number}</div>
+      </div>
+    </div>`;
+  const maker = await context.newPage();
+  await maker.setContent(
+    `<style>@page{margin:0}body{margin:0}</style>` +
+      sheet("G-001", "Cover Sheet") +
+      sheet("A-101", "Level 1 Floor Plan") +
+      sheet("A-102", "Level 2 Floor Plan", true),
+  );
+  const pdf = await maker.pdf({ format: "Letter", landscape: true });
+  await maker.close();
+  return pdf;
 }

@@ -11,14 +11,16 @@
  */
 
 type TabPhoto = { id: string; pinId?: string };
-type TabPin = { id: string; drawingId: string };
+type TabPin = { id: string; drawingId?: string };
 
 /** The sheet (drawing id) each photo is on, through its pin; absent when it has none. */
 function sheetOf(photo: TabPhoto, pinSheets: Map<string, string>): string | undefined {
   return photo.pinId ? pinSheets.get(photo.pinId) : undefined;
 }
 
-const pinSheetMap = (pins: TabPin[]) => new Map(pins.map((p) => [p.id, p.drawingId]));
+/** Pin id → sheet. Location points not on a drawing are on no sheet. */
+const pinSheetMap = (pins: TabPin[]) =>
+  new Map(pins.flatMap((p) => (p.drawingId ? [[p.id, p.drawingId] as const] : [])));
 
 /**
  * The report's tabs, in order: the stored ones first (as picked), then the
@@ -49,7 +51,7 @@ export function photosOnSheet<P extends TabPhoto>(photos: P[], pins: TabPin[], d
   return photos.filter((p) => sheetOf(p, pinSheets) === drawingId);
 }
 
-/** Photos with no pin, or whose pin was deleted: not on any sheet yet. */
+/** Photos with no pin, a deleted pin, or a location point not on a drawing: not on any sheet yet. */
 export function unsortedPhotos<P extends TabPhoto>(photos: P[], pins: TabPin[]): P[] {
   const pinSheets = pinSheetMap(pins);
   return photos.filter((p) => !sheetOf(p, pinSheets));

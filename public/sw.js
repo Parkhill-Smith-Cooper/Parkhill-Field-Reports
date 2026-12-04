@@ -196,8 +196,8 @@ async function writeSeen(seen) {
 /**
  * Records the build assets in use now, then removes cached build assets that
  * no cached page refers to and that have not been in use for ASSET_KEEP_DAYS
- * (code loaded on demand, like the PDF reader, is reported by the app as it
- * is used, so it is kept while it is in use).
+ * (code loaded on demand, like the PDF reader, is reported by the app at
+ * every start - see CaOfflineSupport - so it is kept while the app is used).
  */
 async function recordAndPrune(cache, inUse) {
   const now = Date.now();

@@ -13,6 +13,8 @@ const WARM_RECENT_PROJECTS = 5;
 /** At most this often (warming re-downloads those projects' pages). */
 const WARM_EVERY_MS = 6 * 60 * 60 * 1000;
 const WARMED_AT_KEY = "ca-offline-warmed-at";
+/** pdf.js files, recorded when it was last loaded (adding a PDF floor plan offline needs them). */
+const PDFJS_ASSETS_KEY = "ca-pdfjs-assets";
 /** Longer than the report editor's save delay, so a last edit is on the device before reloading. */
 const BEFORE_RELOAD_MS = 1000;
 
@@ -44,6 +46,40 @@ async function recentProjectPages(): Promise<string[]> {
   return projects.flatMap((p) => [caProjectPath(p, "reports"), caProjectPath(p, "specs")]);
 }
 
+function storedPdfJsAssets(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(PDFJS_ASSETS_KEY) ?? "[]");
+    return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Keeps pdf.js on the device. Loaded (once, when the device is idle and
+ * online) only if its files are not all in the offline cache: on first use,
+ * and after a deployment changes them. Otherwise nothing is downloaded.
+ */
+async function keepPdfJsOffline(reg: ServiceWorkerRegistration): Promise<void> {
+  const stored = storedPdfJsAssets();
+  const cached = await Promise.all(stored.map((url) => caches.match(url, { ignoreSearch: true }).then(Boolean)));
+  if (stored.length > 0 && cached.every(Boolean)) return;
+  const { warmPdfJs } = await import("@/lib/ca/drawingSheet");
+  const urls = await warmPdfJs();
+  try {
+    localStorage.setItem(PDFJS_ASSETS_KEY, JSON.stringify(urls));
+  } catch {
+    // Checked again next start.
+  }
+  reg.active?.postMessage({ type: "ca-cache-urls", urls });
+}
+
+function whenIdle(task: () => void) {
+  const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+  if (idle) idle(task, { timeout: 10_000 });
+  else setTimeout(task, 3000);
+}
+
 /**
  * Mounted once by the CA layout:
  *
@@ -53,7 +89,8 @@ async function recentProjectPages(): Promise<string[]> {
  * - hands the worker this page's own URL and script/style URLs (the page
  *   loaded before the worker existed, so without this the first CA page an
  *   engineer opens would not be available offline), plus the pages of the
- *   projects opened most recently on this device;
+ *   projects opened most recently on this device, and pdf.js (so a PDF
+ *   floor plan can be added with no signal);
  * - offers a new version of the app when one has been deployed. It is never
  *   swapped in unasked: the engineer may be in the middle of a report.
  */
@@ -96,10 +133,12 @@ export function CaOfflineSupport() {
         const recent = navigator.onLine ? await recentProjectPages() : [];
         reg.active?.postMessage({
           type: "ca-cache-urls",
-          urls: [location.href, "/field-reports", ...sameOriginBuildAssets(), ...recent],
+          // pdf.js files are reported as in use every start, so they are never tidied away.
+          urls: [location.href, "/field-reports", ...sameOriginBuildAssets(), ...storedPdfJsAssets(), ...recent],
           // Once per app start: tidy away scripts from earlier deployments.
           prune: true,
         });
+        if (navigator.onLine) whenIdle(() => void keepPdfJsOffline(reg).catch(() => undefined));
       })
       .catch((error) => console.warn("[CA offline] Service worker registration failed", error));
 

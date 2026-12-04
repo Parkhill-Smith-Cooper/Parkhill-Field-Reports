@@ -34,13 +34,23 @@ import {
 
 import { FormField } from "@/components/FormField";
 import { notifyError, toaster } from "@/components/ui/toaster";
+import { useOnline } from "@/hooks/ca/useOnline";
 import type { CaDrawingView } from "@/hooks/ca/useCaDrawings";
 import { addSetSheetAsDrawing } from "@/hooks/ca/setSheetDrawing";
 import type { IndexingStatus, SheetNamingStatus, UploadProgress, useCaDrawingSets } from "@/hooks/ca/useCaDrawingSets";
 import { isSyncedSet } from "@/lib/ca/syncedSets";
-import { DRAWING_SET_ACCEPT, isPdf, openPdf, prepareImageSheet, type OpenedPdf } from "@/lib/ca/drawingSheet";
+import { DRAWING_SET_ACCEPT, isPdf, OFFLINE_DRAWING_ACCEPT, openPdf, prepareImageSheet, type OpenedPdf } from "@/lib/ca/drawingSheet";
 import { newCaDrawingId } from "@/lib/ca/ids";
-import { MAX_SHEET_NAME, MAX_SHEET_NUMBER, sheetLabel, untitledSheet, type SetSheet } from "@/lib/ca/sheetIndex";
+import { saveLocalDrawing } from "@/lib/ca/offline/drawingStore";
+import {
+  guessSheetNumber,
+  MAX_SHEET_NAME,
+  MAX_SHEET_NUMBER,
+  sheetLabel,
+  titleBlockLines,
+  untitledSheet,
+  type SetSheet,
+} from "@/lib/ca/sheetIndex";
 import {
   fetchOfferedDrawingFile,
   fetchOfferedDrawings,
@@ -88,7 +98,10 @@ const FILTER_FROM = 8;
  *   A project entered by hand is not tied to the CA application, so nothing
  *   comes from it: its drawing set is uploaded.
  *
- * Adding a drawing needs a connection; viewing it afterwards does not.
+ * With no signal, a PDF or an image on the device can still be added: the
+ * chosen page is rendered here, saved on the device and queued, and uploads
+ * when there is a connection (`saveLocalDrawing`). The sheet number is
+ * guessed from the page's title block (AI naming needs a connection).
  */
 export function CaAddDrawingDialog({
   projectNumber,
@@ -158,7 +171,7 @@ export function CaAddDrawingDialog({
                     projectNumber={projectNumber}
                     pending={pending}
                     onBack={() => setPending(null)}
-                    onAdded={(drawing, sheet) => finish([{ drawing, sheet }])}
+                    onAdded={finish}
                   />
                 ) : (
                   <ChooseStep
@@ -208,6 +221,7 @@ function ChooseStep({
   const [offerError, setOfferError] = useState<string | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const online = useOnline();
   // Versions already on the project (synced or imported earlier).
   const syncedRefs = new Set(sheetSets.sets.flatMap((s) => (!s.removed && s.externalRef ? [s.externalRef] : [])));
 
@@ -226,12 +240,24 @@ function ChooseStep({
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!isPdf(file, file.name)) {
-      toaster.create({ type: "error", title: "Upload a PDF", description: "Drawing sets are uploaded as PDF files." });
+    if (!navigator.onLine) {
+      // No signal: add sheets from this file on the device; they upload later.
+      if (!isPdf(file, file.name) && !file.type.startsWith("image/")) {
+        toaster.create({ type: "error", title: "Choose a PDF or an image", description: "Floor plans are added from a PDF or an image file." });
+        return;
+      }
+      if (!withinSheetLimit(1, maxSheets)) return;
+      onChosen({
+        file,
+        fileName: file.name || "drawing",
+        title: (file.name || "").replace(/\.[^.]+$/, "").trim() || "Floor plan",
+        sheetNumber: "",
+        source: "upload",
+      });
       return;
     }
-    if (!navigator.onLine) {
-      toaster.create({ type: "error", title: "Uploading a drawing set needs a connection", description: "Try again when you have signal." });
+    if (!isPdf(file, file.name)) {
+      toaster.create({ type: "error", title: "Upload a PDF", description: "Drawing sets are uploaded as PDF files." });
       return;
     }
     setProgress("opening");
@@ -315,7 +341,23 @@ function ChooseStep({
 
   return (
     <Stack gap="6">
-      <input ref={input} type="file" accept={DRAWING_SET_ACCEPT} hidden data-testid="ca-drawing-input" onChange={onFile} />
+      <input
+        ref={input}
+        type="file"
+        accept={online ? DRAWING_SET_ACCEPT : OFFLINE_DRAWING_ACCEPT}
+        hidden
+        data-testid="ca-drawing-input"
+        onChange={onFile}
+      />
+      {!online && (
+        <Alert.Root status="info" data-testid="ca-drawing-offline">
+          <Alert.Indicator />
+          <Alert.Description>
+            <b>No signal.</b> Choose a PDF or an image on this device and pick the floor plan page. It is saved on this
+            device and uploads when you are back online.
+          </Alert.Description>
+        </Alert.Root>
+      )}
       <Stack gap="2">
         <Button
           colorPalette="brand"
@@ -326,11 +368,12 @@ function ChooseStep({
           disabled={Boolean(importing)}
           loadingText={progressText(progress)}
         >
-          <LuFileUp /> Upload PDF drawing set
+          <LuFileUp /> {online ? "Upload PDF drawing set" : "Add from a PDF or image"}
         </Button>
         <Text fontSize="sm" color="fg.muted">
-          The project&apos;s drawing set as one PDF. Every page is listed as a sheet, named from its title block, for you
-          to choose the floor plan you are on. The set is saved to the project, so it is on every device.
+          {online
+            ? "The project's drawing set as one PDF. Every page is listed as a sheet, named from its title block, for you to choose the floor plan you are on. The set is saved to the project, so it is on every device."
+            : "A PDF drawing set (one sheet per page) or a photo or screenshot of a floor plan."}
         </Text>
       </Stack>
 
@@ -989,9 +1032,15 @@ function PrepareStep({
   projectNumber: string;
   pending: Pending;
   onBack: () => void;
-  onAdded: (drawing: CaDrawingWithUrl, sheet: Blob) => void;
+  /** Every sheet added from this file (several when "Add sheet and another page" was used). */
+  onAdded: (added: AddedDrawing[]) => void;
 }) {
   const pdf = isPdf(pending.file, pending.fileName);
+  /** Sheets already added from this file in this step. */
+  const [added, setAdded] = useState<AddedDrawing[]>([]);
+  /** The engineer typed the sheet number: stop guessing it from the title block. */
+  const [numberEdited, setNumberEdited] = useState(false);
+  const addedPagesHere = new Set(added.map((a) => a.drawing.page));
   const [doc, setDoc] = useState<OpenedPdf | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -1038,11 +1087,22 @@ function PrepareStep({
     };
   }, [pdf, doc, page, pending.file]);
 
-  async function save() {
-    if (!navigator.onLine) {
-      toaster.create({ type: "error", title: "Adding a drawing needs a connection", description: "Try again when you have signal." });
-      return;
-    }
+  // A file from the device (offline): guess the page's sheet number from its title block.
+  useEffect(() => {
+    if (!pdf || !doc || pending.source !== "upload" || numberEdited) return;
+    let active = true;
+    doc.text(page).then(
+      (text) => {
+        if (active) setSheetNumber(guessSheetNumber(titleBlockLines(text.items, text.width, text.height)));
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [pdf, doc, page, pending.source, numberEdited]);
+
+  async function save({ another = false }: { another?: boolean } = {}) {
     setSaving(true);
     try {
       const sheet = pdf && doc ? await doc.renderSheet(page) : await prepareImageSheet(pending.file);
@@ -1059,8 +1119,24 @@ function PrepareStep({
         source: pending.source,
         ...(pending.externalRef ? { externalRef: pending.externalRef } : {}),
       };
-      const drawing = await putCaDrawing(projectNumber, newCaDrawingId(), meta, sheet.blob);
-      onAdded(drawing, sheet.blob);
+      // No signal: saved on this device and queued; it uploads on its own.
+      const drawing = navigator.onLine
+        ? await putCaDrawing(projectNumber, newCaDrawingId(), meta, sheet.blob)
+        : { ...(await saveLocalDrawing(projectNumber, meta, sheet.blob)), url: "" };
+      const list = [...added, { drawing, sheet: sheet.blob }];
+      if (!another || !doc) {
+        onAdded(list);
+        return;
+      }
+      // Next page of the same file, with a fresh guess for its sheet number.
+      const taken = new Set(list.map((a) => a.drawing.page));
+      const next = Array.from({ length: doc.pageCount }, (_, i) => i + 1).find((n) => n > page && !taken.has(n)) ??
+        Array.from({ length: doc.pageCount }, (_, i) => i + 1).find((n) => !taken.has(n));
+      setAdded(list);
+      setNumberEdited(false);
+      setSheetNumber("");
+      if (next) setPage(next);
+      toaster.create({ type: "success", title: `Added ${meta.sheetNumber ?? meta.title}`, duration: 2500 });
     } catch (error) {
       notifyError("Could not add the drawing", error);
     } finally {
@@ -1123,25 +1199,62 @@ function PrepareStep({
       <FormField label="Title" required>
         <Input size="lg" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Level 1 Floor Plan" />
       </FormField>
-      <FormField label="Sheet number">
-        <Input size="lg" value={sheetNumber} maxLength={60} onChange={(e) => setSheetNumber(e.target.value)} placeholder="e.g. A-101" />
+      <FormField
+        label="Sheet number"
+        helperText={pending.source === "upload" && pdf && !numberEdited && sheetNumber ? "Read from the title block. Check it." : undefined}
+      >
+        <Input
+          size="lg"
+          value={sheetNumber}
+          maxLength={60}
+          onChange={(e) => {
+            setNumberEdited(true);
+            setSheetNumber(e.target.value);
+          }}
+          placeholder="e.g. A-101"
+          data-testid="ca-drawing-sheet-number"
+        />
       </FormField>
 
-      <HStack justify="space-between" pt="2">
-        <Button variant="outline" size="lg" onClick={onBack} disabled={saving}>
-          Back
-        </Button>
+      {added.length > 0 && (
+        <Text fontSize="sm" color="fg.muted" data-testid="ca-drawing-added-here">
+          Added from this file: {added.map((a) => a.drawing.sheetNumber ?? a.drawing.title).join(", ")}
+        </Text>
+      )}
+
+      <Stack direction={{ base: "column", sm: "row" }} justify="space-between" pt="2" gap="3">
         <Button
-          colorPalette="brand"
+          variant="outline"
           size="lg"
-          onClick={save}
-          loading={saving}
-          loadingText="Preparing…"
-          disabled={!title.trim() || Boolean(loadError) || (pdf && !doc)}
+          onClick={added.length > 0 ? () => onAdded(added) : onBack}
+          disabled={saving}
         >
-          Add drawing
+          {added.length > 0 ? "Done" : "Back"}
         </Button>
-      </HStack>
+        <Stack direction={{ base: "column", sm: "row" }} gap="3">
+          {pdf && doc && doc.pageCount > 1 && addedPagesHere.size + 1 < doc.pageCount && (
+            <Button
+              variant="outline"
+              size="lg"
+              onClick={() => void save({ another: true })}
+              loading={saving}
+              disabled={!title.trim() || Boolean(loadError) || addedPagesHere.has(page)}
+            >
+              Add sheet and another page
+            </Button>
+          )}
+          <Button
+            colorPalette="brand"
+            size="lg"
+            onClick={() => void save()}
+            loading={saving}
+            loadingText="Preparing…"
+            disabled={!title.trim() || Boolean(loadError) || (pdf && !doc) || (pdf && addedPagesHere.has(page))}
+          >
+            Add drawing
+          </Button>
+        </Stack>
+      </Stack>
     </Stack>
   );
 }

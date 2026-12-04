@@ -13,7 +13,7 @@ import {
   Textarea,
 } from "@chakra-ui/react";
 import { useState } from "react";
-import { LuTrash2 } from "react-icons/lu";
+import { LuMapPin, LuTrash2 } from "react-icons/lu";
 
 import { FormField } from "@/components/FormField";
 import { notifyError } from "@/components/ui/toaster";
@@ -22,6 +22,7 @@ import type { CaPinView } from "@/hooks/ca/useCaPins";
 import { useOnline } from "@/hooks/ca/useOnline";
 import { useSpeechToText } from "@/hooks/ca/useSpeechToText";
 import { appendDictation, DICTATION_NEEDS_SIGNAL } from "@/lib/ca/dictation";
+import { isPlaced, pinName } from "@/lib/ca/pins";
 
 import { CaCaptureBar } from "./CaCaptureBar";
 import { CaDictationButton } from "./CaDictationButton";
@@ -30,6 +31,11 @@ import { CaPhotoGrid } from "./CaPhotoGrid";
 /**
  * One pin: its photos, a way to take more straight into it, and its label and
  * note. Full-screen on phones. Everything saves on the device first.
+ *
+ * Also a LOCATION POINT not on any drawing ("Add Location Point"): the same
+ * room name, note and photos, plus "Place on drawing" once the report has a
+ * floor plan (`onPlace`). A brand-new point left empty is removed on close
+ * (`onDiscardEmpty`), so empty points do not pile up.
  */
 export function CaPinSheet(props: {
   projectNumber: string;
@@ -43,11 +49,15 @@ export function CaPinSheet(props: {
   onSave: (patch: { label: string; note: string }) => Promise<unknown>;
   onDelete: () => Promise<unknown>;
   onOpenPhoto: (photo: CaPhotoView) => void;
+  /** Location points only: start placing it on the drawing shown. Absent when there is no drawing. */
+  onPlace?: () => void;
+  /** Called on close when the pin has no name, note or photos (a point just added and left empty). */
+  onDiscardEmpty?: () => void;
 }) {
   return (
     <Dialog.Root
       open={props.pin !== null}
-      onOpenChange={(e) => !e.open && props.onClose()}
+      onOpenChange={(e) => !e.open && closeSheet(props)}
       size={{ base: "full", md: "lg" }}
       placement="center"
       scrollBehavior="inside"
@@ -64,6 +74,15 @@ export function CaPinSheet(props: {
 
 const NOTE_MAX = 2000;
 
+/** Closes the sheet; an empty pin (no name, note or photos) is discarded first, when asked. */
+function closeSheet(props: Parameters<typeof CaPinSheet>[0]) {
+  const pin = props.pin;
+  if (pin && props.onDiscardEmpty && !pin.label.trim() && !pin.note.trim() && !props.photos.some((p) => p.pinId === pin.id)) {
+    props.onDiscardEmpty();
+  }
+  props.onClose();
+}
+
 function noteHelper(dictation: { supported: boolean; listening: boolean; interim: string }, online: boolean) {
   if (!dictation.supported) return undefined;
   if (dictation.listening) return dictation.interim ? `Listening… ${dictation.interim}` : "Listening… speak now.";
@@ -71,17 +90,9 @@ function noteHelper(dictation: { supported: boolean; listening: boolean; interim
   return "Tap the mic to speak your note.";
 }
 
-function PinBody({
-  projectNumber,
-  pin,
-  number,
-  reportId,
-  photos,
-  onClose,
-  onSave,
-  onDelete,
-  onOpenPhoto,
-}: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
+function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
+  const { projectNumber, pin, number, reportId, photos, onSave, onDelete, onOpenPhoto, onPlace } = props;
+  const onClose = () => closeSheet(props);
   const [label, setLabel] = useState(pin.label);
   const [note, setNote] = useState(pin.note);
   const [saving, setSaving] = useState(false);
@@ -91,14 +102,16 @@ function PinBody({
 
   const here = photos.filter((p) => p.pinId === pin.id);
   const dirty = label !== pin.label || note !== pin.note;
-  const name = pin.label || `Pin ${number}`;
+  const placed = isPlaced(pin);
+  const name = pinName(pin, number, !placed);
+  const noun = placed ? "pin" : "location point";
 
   async function run(action: () => Promise<unknown>, failure: string, close = false) {
     dictation.cancel();
     setSaving(true);
     try {
       await action();
-      if (close) onClose();
+      if (close) props.onClose();
     } catch (error) {
       notifyError(failure, error);
     } finally {
@@ -110,12 +123,17 @@ function PinBody({
     <Dialog.Content data-testid="ca-pin-sheet">
       <Dialog.Header>
         <Dialog.Title>{name}</Dialog.Title>
+        {!placed && (
+          <Text fontSize="sm" color="fg.muted" data-testid="ca-point-unplaced">
+            Location point — not on a drawing
+          </Text>
+        )}
       </Dialog.Header>
       <Dialog.Body>
         <Stack gap="5">
           <Stack gap="2">
             <Text fontSize="sm" fontWeight="semibold" color="fg.muted" textTransform="uppercase" letterSpacing="wide">
-              Photos at this pin ({here.length})
+              Photos {placed ? "at this pin" : "here"} ({here.length})
             </Text>
             {here.length === 0 ? (
               <Text color="fg.muted">No photos here yet. Take some below.</Text>
@@ -128,7 +146,14 @@ function PinBody({
               cannot sit inside this sheet. */}
           <CaCaptureBar projectNumber={projectNumber} pinId={pin.id} reportId={reportId} allowRapid={false} />
 
-          <FormField label="Pin label" helperText={`Shown on the drawing and in reports. Leave blank for “Pin ${number}”.`}>
+          <FormField
+            label={placed ? "Pin label" : "Room name"}
+            helperText={
+              placed
+                ? `Shown on the drawing and in reports. Leave blank for “Pin ${number}”.`
+                : `Shown in the report. Leave blank for “Location ${number}”.`
+            }
+          >
             <Input size="lg" value={label} maxLength={120} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Mech room 110" />
           </FormField>
           <FormField label="Note" helperText={noteHelper(dictation, online)}>
@@ -154,22 +179,38 @@ function PinBody({
             </HStack>
           </FormField>
 
+          {!placed && onPlace && (
+            <Button
+              variant="outline"
+              size="lg"
+              data-testid="ca-place-point"
+              onClick={() => {
+                // Keep what was typed, then tap the drawing to place it.
+                if (dirty) void run(() => onSave({ label: label.trim(), note }), "Could not save the location point");
+                dictation.cancel();
+                onPlace();
+              }}
+            >
+              <LuMapPin /> Place on drawing
+            </Button>
+          )}
+
           <Box pt="2">
             {confirmDelete ? (
               <Stack gap="2" borderWidth="1px" borderColor="border.error" borderRadius="md" p="3">
-                <Text>Delete this pin? Its photos stay in the project, unpinned.</Text>
+                <Text>Delete this {noun}? Its photos stay in the project, unpinned.</Text>
                 <HStack justify="flex-end">
                   <Button variant="ghost" size="lg" onClick={() => setConfirmDelete(false)}>
-                    Keep pin
+                    Keep {noun}
                   </Button>
-                  <Button colorPalette="red" size="lg" loading={saving} onClick={() => run(onDelete, "Could not delete the pin", true)}>
-                    Delete pin
+                  <Button colorPalette="red" size="lg" loading={saving} onClick={() => run(onDelete, `Could not delete the ${noun}`, true)}>
+                    Delete {noun}
                   </Button>
                 </HStack>
               </Stack>
             ) : (
               <Button variant="ghost" colorPalette="red" size="lg" onClick={() => setConfirmDelete(true)}>
-                <LuTrash2 /> Delete pin
+                <LuTrash2 /> Delete {noun}
               </Button>
             )}
           </Box>
@@ -184,9 +225,9 @@ function PinBody({
           size="lg"
           disabled={!dirty}
           loading={saving}
-          onClick={() => run(() => onSave({ label: label.trim(), note }), "Could not save the pin", true)}
+          onClick={() => run(() => onSave({ label: label.trim(), note }), `Could not save the ${noun}`, true)}
         >
-          Save pin
+          Save {noun}
         </Button>
       </Dialog.Footer>
       <Dialog.CloseTrigger asChild>

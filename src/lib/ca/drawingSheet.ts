@@ -29,6 +29,12 @@ export type PreparedSheet = { blob: Blob; width: number; height: number };
  */
 export const DRAWING_SET_ACCEPT = "application/pdf,.pdf";
 
+/**
+ * What can be added as a floor plan with no signal: a PDF (one page per
+ * sheet, rendered here) or an image (a photo or screenshot of the plan).
+ */
+export const OFFLINE_DRAWING_ACCEPT = "application/pdf,.pdf,image/*";
+
 export function isPdf(file: Blob, fileName: string): boolean {
   return file.type === "application/pdf" || /\.pdf$/i.test(fileName);
 }
@@ -108,6 +114,23 @@ function loadPdfJs(): Promise<PdfJs> {
     return pdfjs;
   });
   return pdfjsPromise;
+}
+
+/**
+ * Loads pdf.js and fetches its worker, so the CA service worker keeps both
+ * and a PDF floor plan can be added with no signal. Returns the build-asset
+ * URLs pdf.js used, for the app to keep reporting as in use.
+ */
+export async function warmPdfJs(): Promise<string[]> {
+  const before = new Set(performance.getEntriesByType("resource").map((e) => e.name));
+  const pdfjs = await loadPdfJs();
+  const worker = String(pdfjs.GlobalWorkerOptions.workerSrc);
+  await fetch(worker).catch(() => undefined);
+  const loaded = performance
+    .getEntriesByType("resource")
+    .map((e) => e.name)
+    .filter((name) => !before.has(name) && new URL(name, location.origin).pathname.startsWith("/_next/static/"));
+  return [...new Set([...loaded, worker])].filter((url) => new URL(url, location.origin).origin === location.origin);
 }
 
 /** The positioned text of a page, in display orientation (origin bottom-left). */

@@ -2,7 +2,7 @@
 
 import { Box, Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LuArrowRight, LuCloudDownload, LuCloudOff, LuImages, LuMap, LuMapPin, LuPlus, LuX } from "react-icons/lu";
+import { LuArrowRight, LuChevronRight, LuCloudDownload, LuCloudOff, LuImages, LuMap, LuMapPin, LuMapPinPlus, LuPlus, LuX } from "react-icons/lu";
 
 import { CaAddDrawingDialog } from "@/components/ca/CaAddDrawingDialog";
 import { CaCaptureBar } from "@/components/ca/CaCaptureBar";
@@ -30,7 +30,7 @@ import {
 } from "@/lib/ca/captureSheets";
 import { groupPhotosByPin, NO_PIN_GROUP } from "@/lib/ca/photoGroups";
 import { isReportSheet } from "@/lib/ca/sheetDisciplines";
-import { numberPins, pinName } from "@/lib/ca/pins";
+import { isPlaced, numberPins, pinNameMap } from "@/lib/ca/pins";
 import { photosOfReport } from "@/lib/ca/reportPhotos";
 import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
@@ -62,6 +62,10 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
  * when the step is opened again. Photos taken without a pin wait under
  * "Unsorted" until they are pinned.
  *
+ * With no floor plan (or none needed), "Add Location Point" records a room
+ * name, note and photos without a pin on a drawing. Such points become
+ * observations like pins do, and can be placed on a drawing later.
+ *
  * Everything captured here is saved on the device first and syncs on its own,
  * so the step works with no signal once the drawing has been opened online.
  */
@@ -71,7 +75,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const sheets = useReportSheets(projectNumber, reportId);
   const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, addedMany } = sheets.drawingsHook;
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
-  const { pins, dropPin, editPin, deletePin } = useCaPins(projectNumber);
+  const { pins, dropPin, addPoint, editPin, deletePin } = useCaPins(projectNumber);
 
   /** The sheet picked on this visit to the page; wins over the remembered one. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -79,6 +83,8 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   /** The tab whose removal is being confirmed. */
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [dropMode, setDropMode] = useState(false);
+  /** A location point being placed on the drawing: the next tap places it. */
+  const [placingId, setPlacingId] = useState<string | null>(null);
   const [openPinId, setOpenPinId] = useState<string | null>(null);
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
 
@@ -113,7 +119,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   }, [drawing, online, failed, prepare]);
 
   const numbers = numberPins(pins);
-  const pinNames = new Map(pins.map((p) => [p.id, pinName(p, numbers.get(p.id))]));
+  const pinNames = pinNameMap(pins, numbers);
   const photoCount = new Map<string, number>();
   for (const photo of photos) {
     if (photo.pinId) photoCount.set(photo.pinId, (photoCount.get(photo.pinId) ?? 0) + 1);
@@ -124,12 +130,15 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   // or pinned on a drawing the report does not list.
   const offered = new Set(choiceIds);
   const pinSheet = new Map(pins.map((p) => [p.id, p.drawingId]));
+  // This report's location points that are not on a drawing (yet).
+  const points = pins.filter((p) => !isPlaced(p) && p.reportId === reportId);
+  const hasObservations = photos.length > 0 || points.some((p) => p.label.trim() || p.note.trim());
   const trayPhotos = photos.filter((p) => !offered.has((p.pinId && pinSheet.get(p.pinId)) || ""));
   const trayGroups = groupPhotosByPin({ photos: trayPhotos, pins, pinNumbers: numbers, pinNames, drawings }).map((g) =>
     g.key === NO_PIN_GROUP ? { ...g, title: "Unsorted" } : g,
   );
   const counts = sheetPhotoCounts(photos, pins);
-  const sheetPins = drawing ? pins.filter((p) => p.drawingId === drawing.id) : [];
+  const sheetPins = drawing ? pins.filter(isPlaced).filter((p) => p.drawingId === drawing.id) : [];
   const byId = new Map(choices.map((d) => [d.id, d]));
   const pinChoices: CaPinChoiceGroup[] = (drawing ? [drawing.id, ...tabs.filter((id) => id !== drawing.id)] : tabs)
     .map((id) => byId.get(id))
@@ -161,6 +170,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
     setPicked(ids[0]);
     rememberSheet(rememberKey, ids[0]);
     setDropMode(false);
+    setPlacingId(null);
     const fresh = ids.filter((id, i) => !tabs.includes(id) && ids.indexOf(id) === i);
     // The API takes up to CA_MAX_REPORT_SHEETS tabs; more would block the report's sync.
     const room = Math.max(0, CA_MAX_REPORT_SHEETS - tabs.length);
@@ -205,7 +215,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   /** "Open pin" in a photo group: shows the pin's sheet, then the pin. */
   function openPinFromGroup(pinId: string) {
     const pin = pins.find((p) => p.id === pinId);
-    if (pin && offered.has(pin.drawingId)) showSheet(pin.drawingId);
+    if (pin?.drawingId && offered.has(pin.drawingId)) showSheet(pin.drawingId);
     setOpenPinId(pinId);
   }
 
@@ -215,14 +225,34 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
 
   async function onDrop(x: number, y: number) {
     if (!drawing) return;
+    const placing = placingId;
     try {
-      const pin = await dropPin(drawing.id, x, y, reportId);
+      // Placing a location point keeps its id, name, note and photos.
+      const pin = placing ? await editPin(placing, { drawingId: drawing.id, x, y }) : await dropPin(drawing.id, x, y, reportId);
       setDropMode(false);
+      setPlacingId(null);
       setOpenPinId(pin.id);
     } catch (error) {
-      notifyError("Could not drop the pin", error);
+      notifyError(placing ? "Could not place the location point" : "Could not drop the pin", error);
     }
   }
+
+  /** "Add Location Point": a room name, note and photos with no pin on a drawing. */
+  async function addLocationPoint() {
+    try {
+      const point = await addPoint(reportId);
+      setOpenPinId(point.id);
+    } catch (error) {
+      notifyError("Could not add the location point", error);
+    }
+  }
+
+  function cancelDrop() {
+    setDropMode(false);
+    setPlacingId(null);
+  }
+
+  const placingName = placingId ? (pinNames.get(placingId) ?? "the location point") : null;
 
   async function setCurrent(id: string, isCurrent: boolean) {
     try {
@@ -252,11 +282,16 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
           <EmptyState
             icon={<LuMap />}
             title="No floor plans yet"
-            description="Add a drawing to pin photos to the spots where they were taken."
+            description="Add a drawing to pin photos to the spots where they were taken, or add a location point by room name."
             action={
-              <Button colorPalette="brand" size="lg" onClick={() => setAddOpen(true)}>
-                <LuPlus /> Add drawing
-              </Button>
+              <Stack direction={{ base: "column", sm: "row" }} gap="3" align="stretch">
+                <Button colorPalette="brand" size="lg" onClick={() => setAddOpen(true)}>
+                  <LuPlus /> Add drawing
+                </Button>
+                <Button variant="outline" size="lg" onClick={() => void addLocationPoint()} data-testid="ca-add-point-empty">
+                  <LuMapPinPlus /> Add Location Point
+                </Button>
+              </Stack>
             }
           />
         ) : (
@@ -343,16 +378,25 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
             />
             )}
             {drawing.unrendered ? null : dropMode ? (
-              <HStack gap="3" justify="space-between" bg="brand.subtle" borderRadius="md" px="4" py="3" data-print="hide">
+              <HStack gap="3" justify="space-between" bg="brand.subtle" borderRadius="md" px="4" py="3" data-print="hide" data-testid="ca-drop-banner">
                 <Text fontWeight="medium" color="brand.fg">
-                  Tap the drawing where the photos are.
+                  {placingName ? `Tap the drawing to place “${placingName}”.` : "Tap the drawing where the photos are."}
                 </Text>
-                <Button variant="outline" size="lg" onClick={() => setDropMode(false)} bg="bg">
+                <Button variant="outline" size="lg" onClick={cancelDrop} bg="bg">
                   <LuX /> Cancel
                 </Button>
               </HStack>
             ) : (
-              <Button colorPalette="brand" size="xl" minH="64px" onClick={() => setDropMode(true)} data-print="hide">
+              <Button
+                colorPalette="brand"
+                size="xl"
+                minH="64px"
+                onClick={() => {
+                  setPlacingId(null);
+                  setDropMode(true);
+                }}
+                data-print="hide"
+              >
                 <LuMapPin /> Drop pin
               </Button>
             )}
@@ -379,6 +423,54 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         )}
       </Stack>
 
+      {/* Location points: observations by room name, not on a drawing */}
+      <Stack gap="3" data-testid="ca-location-points">
+        <SectionLabel>Location points{points.length ? ` (${points.length})` : ""}</SectionLabel>
+        {points.length > 0 && (
+          <Stack gap="0" borderWidth="1px" borderColor="line" borderRadius="md" overflow="hidden">
+            {points.map((point, i) => {
+              const count = photoCount.get(point.id) ?? 0;
+              return (
+                <Button
+                  key={point.id}
+                  variant="ghost"
+                  h="auto"
+                  minH="56px"
+                  py="3"
+                  px="4"
+                  borderRadius="0"
+                  borderTopWidth={i === 0 ? "0" : "1px"}
+                  borderColor="line"
+                  justifyContent="space-between"
+                  textAlign="left"
+                  whiteSpace="normal"
+                  data-testid="ca-location-point"
+                  onClick={() => setOpenPinId(point.id)}
+                >
+                  <Stack gap="0.5" minW="0" flex="1">
+                    <Text fontWeight="semibold" truncate>
+                      {pinNames.get(point.id)}
+                    </Text>
+                    <Text fontSize="sm" color="fg.muted" fontWeight="normal" lineClamp={1}>
+                      {[point.note.trim(), `${count} photo${count === 1 ? "" : "s"}`, point.syncState === "synced" ? "" : "waiting to upload"]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </Text>
+                  </Stack>
+                  <LuChevronRight aria-hidden />
+                </Button>
+              );
+            })}
+          </Stack>
+        )}
+        <Button variant="outline" size="lg" minH="56px" onClick={() => void addLocationPoint()} data-print="hide" data-testid="ca-add-point">
+          <LuMapPinPlus /> Add Location Point
+        </Button>
+        <Text fontSize="sm" color="fg.muted">
+          A room name, note and photos without a pin on a drawing. It becomes an observation in the report, and can be placed on a drawing later.
+        </Text>
+      </Stack>
+
       {/* Quick capture and this report's photos */}
       <Stack gap="3">
         <SectionLabel>Photos{loaded ? ` (${photos.length})` : ""}</SectionLabel>
@@ -398,28 +490,32 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
             <Spinner size="sm" color="brand.solid" />
             <Text color="fg.muted">Loading photos…</Text>
           </HStack>
-        ) : photos.length === 0 ? (
-          <EmptyState
-            icon={<LuImages />}
-            title="No photos yet"
-            description="Take or choose photos, or drop a pin and take them there. They are saved on this device right away and upload when there is a connection."
-          />
         ) : (
           <>
-            {trayGroups.length > 0 && (
-              <CaPhotoGroups
-                projectNumber={projectNumber}
-                groups={trayGroups}
-                onOpen={(p) => setOpenPhotoId(p.id)}
-                onSelectGroup={() => {}}
-                onOpenPin={openPinFromGroup}
+            {photos.length === 0 ? (
+              <EmptyState
+                icon={<LuImages />}
+                title="No photos yet"
+                description="Take or choose photos, or drop a pin and take them there. They are saved on this device right away and upload when there is a connection."
               />
+            ) : (
+              trayGroups.length > 0 && (
+                <CaPhotoGroups
+                  projectNumber={projectNumber}
+                  groups={trayGroups}
+                  onOpen={(p) => setOpenPhotoId(p.id)}
+                  onSelectGroup={() => {}}
+                  onOpenPin={openPinFromGroup}
+                />
+              )
             )}
-            <Button asChild colorPalette="brand" size="xl" minH="64px" data-print="hide">
-              <CaStateLink href={caReportPath(projectNumber, reportId, "report")}>
-                Continue to report <LuArrowRight />
-              </CaStateLink>
-            </Button>
+            {hasObservations && (
+              <Button asChild colorPalette="brand" size="xl" minH="64px" data-print="hide">
+                <CaStateLink href={caReportPath(projectNumber, reportId, "report")}>
+                  Continue to report <LuArrowRight />
+                </CaStateLink>
+              </Button>
+            )}
           </>
         )}
       </Stack>
@@ -454,6 +550,16 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         onSave={(patch) => editPin(openPin!.id, patch)}
         onDelete={() => deletePin(openPin!.id)}
         onOpenPhoto={(p) => setOpenPhotoId(p.id)}
+        onPlace={
+          openPin && !isPlaced(openPin) && drawing && !drawing.unrendered
+            ? () => {
+                setPlacingId(openPin.id);
+                setDropMode(true);
+                setOpenPinId(null);
+              }
+            : undefined
+        }
+        onDiscardEmpty={openPin && !isPlaced(openPin) ? () => void deletePin(openPin.id) : undefined}
       />
 
       <CaPhotoSheet

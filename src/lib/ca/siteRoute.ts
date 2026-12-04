@@ -15,11 +15,14 @@
  * docs/ca-positioning-research.md.
  */
 
+import { isPlaced } from "./pins";
+
 type RoutePin = {
   id: string;
-  drawingId: string;
-  x: number;
-  y: number;
+  /** Absent on a location point not placed on a drawing (never a stop). */
+  drawingId?: string;
+  x?: number;
+  y?: number;
   label: string;
   /** Device time the pin was dropped, ISO 8601. */
   createdAt?: string;
@@ -78,7 +81,7 @@ export function buildSiteRoute(input: {
   drawingId: string;
   day?: string | null;
 }): { stops: RouteStop[]; pinsWithoutPhotos: number } {
-  const pins = input.pins.filter((p) => !p.deleted && p.drawingId === input.drawingId);
+  const pins = input.pins.filter(isPlaced).filter((p) => !p.deleted && p.drawingId === input.drawingId);
   const pinsById = new Map(pins.map((p) => [p.id, p]));
   const byPin = new Map<string, string[]>();
   for (const photo of input.photos) {

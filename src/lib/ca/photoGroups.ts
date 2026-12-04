@@ -3,13 +3,14 @@
  * for the report editor's photo panel.
  *
  * Groups follow the drawings' order and, within a drawing, the pins' numbers
- * (the order they were dropped). Photos with no pin, or whose pin was
+ * (the order they were dropped). Location points not on a drawing follow,
+ * in the order they were added. Photos with no pin, or whose pin was
  * deleted, come last under "No pinned location". Within a group, photos keep
  * the order they were given in (newest first from `useCaPhotos`).
  */
 
 type GroupablePhoto = { id: string; pinId?: string; takenAt: string };
-type GroupablePin = { id: string; drawingId: string; label: string };
+type GroupablePin = { id: string; drawingId?: string; label: string };
 type GroupableDrawing = { id: string; title: string; sheetNumber?: string };
 
 export type CaPhotoGroup<P> = {
@@ -51,7 +52,8 @@ export function groupPhotosByPin<P extends GroupablePhoto>(input: {
 
   const rank = (pinId: string) => {
     const pin = pins.get(pinId)!;
-    return [drawingOrder.get(pin.drawingId) ?? Number.MAX_SAFE_INTEGER, input.pinNumbers.get(pinId) ?? Number.MAX_SAFE_INTEGER];
+    const sheet = pin.drawingId === undefined ? undefined : drawingOrder.get(pin.drawingId);
+    return [sheet ?? Number.MAX_SAFE_INTEGER, input.pinNumbers.get(pinId) ?? Number.MAX_SAFE_INTEGER];
   };
 
   const groups: CaPhotoGroup<P>[] = [...byPin.keys()]
@@ -62,11 +64,15 @@ export function groupPhotosByPin<P extends GroupablePhoto>(input: {
     })
     .map((pinId) => {
       const pin = pins.get(pinId)!;
-      const drawing = drawings.get(pin.drawingId);
+      const drawing = pin.drawingId === undefined ? undefined : drawings.get(pin.drawingId);
       return {
         key: pinId,
         title: input.pinNames.get(pinId) ?? "Pin",
-        subtitle: drawing ? [drawing.sheetNumber, drawing.title].filter(Boolean).join(" · ") : undefined,
+        subtitle: drawing
+          ? [drawing.sheetNumber, drawing.title].filter(Boolean).join(" · ")
+          : pin.drawingId === undefined
+            ? "Not on a drawing"
+            : undefined,
         photos: byPin.get(pinId)!,
       };
     });

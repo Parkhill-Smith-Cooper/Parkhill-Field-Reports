@@ -263,6 +263,26 @@ Everything captured is saved on the device **first**, in IndexedDB database
 - **Housekeeping:** synced photos older than 30 days are removed from the
   device. Unsynced photos are never removed.
 
+#### No drawings and no signal
+
+- **Floor plans added offline.** With no signal, Add drawing accepts a PDF
+  or an image on the device (a photo or screenshot of a plan works). For a
+  PDF, pick the page; its sheet number is read from the title block on the
+  device (AI naming needs a connection), and "Add sheet and another page"
+  adds several pages in one go. The page is rendered on the device, saved and
+  queued as a `drawing` (`src/lib/ca/offline/drawingStore.ts`), and uploads
+  as a standalone sheet before any pin on it. pdf.js is kept in the offline
+  cache at start-up (`warmPdfJs`), so this works on a device that has opened
+  CA online once since the last deployment.
+- **Location points.** "Add Location Point" (Capture step, also on the "No
+  floor plans yet" screen) opens the pin window without a drawing: room
+  name, note (with voice typing) and photos. It is a pin with no
+  `drawingId`/`x`/`y` and a required `reportId`. It becomes an observation
+  like a pin does ("Room: note", with its photos), has no Photo Locations
+  page or Site Route stop, and "Place on drawing" puts it on a sheet later,
+  keeping its id, note and photos. Once placed, it stays placed. A new point
+  closed while empty is discarded.
+
 #### Installing on phones, tablets and laptops
 
 CA is a web app that installs from the browser; there is no app store

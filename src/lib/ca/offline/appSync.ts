@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { putCaDrawing } from "@/services/ca/drawingService";
 import { putCaPhoto } from "@/services/ca/photoService";
 import { putCaPin } from "@/services/ca/pinService";
 import { putCaReport } from "@/services/ca/reportService";
@@ -23,6 +24,7 @@ export const caSync = createSyncEngine({
     putPhoto: (projectNumber, photoId, meta, file) => putCaPhoto(projectNumber, photoId, meta, file),
     putPin: (projectNumber, pinId, body) => putCaPin(projectNumber, pinId, body),
     putReport: (projectNumber, reportId, body) => putCaReport(projectNumber, reportId, body),
+    putDrawing: (projectNumber, drawingId, meta, sheet) => putCaDrawing(projectNumber, drawingId, meta, sheet),
   },
 });
 
