@@ -231,16 +231,55 @@ Everything captured is saved on the device **first**, in IndexedDB database
 - **Triggers:** app start, signal returning, returning to the app, every edit,
   and a 15 s tick. Background Sync does not exist on iOS, so sync runs while
   the app is open.
-- **Sync status pill** in the project header: All synced / N waiting /
-  Offline — N saved on this device / N failed — tap to retry / Sign in to
-  sync. Per-item badges show the same states.
+- **Sync status pill** on the project list and in the project header: All
+  synced / N waiting / Offline — N saved on this device / N failed — tap to
+  retry / Sign in to sync. It counts every project on the device. Per-item
+  badges show the same states.
 - **Service worker** (`public/sw.js`, scope `/field-reports`, so CX is never
-  affected):
+  affected; `next dev` registers `/sw.js?dev=1`):
   - Keeps CA screens loadable offline.
+  - Pages are network-first with a 4 s timeout: on a weak signal a cached
+    copy shows instead, and the late answer refreshes the cache. An
+    unvisited page waits for the network, or falls back to the project list
+    only when the network has failed.
+  - Build assets (`/_next/static`) are cache-first in production (they are
+    content-hashed), network-first in development.
   - Opening a project online also caches its reports page (which serves every
-    report and step) and its scripts.
+    report and step) and its scripts. At start-up (online, at most every 6
+    hours) the five most recently opened projects are cached the same way.
+  - Build assets that no cached page uses and that have not been used for 30
+    days are removed, so the cache does not grow with every deployment.
+  - **Updates:** a new worker installs and waits. "A new version is
+    available — Reload" appears; Reload lets the last edit save and any
+    upload finish, then swaps. `sw.js` is served `Cache-Control: no-cache`.
+- **Storage:** a banner warns when the app uses more than 80% of the
+  device's quota; a photo or report edit that fails because the device is
+  full says so in words.
+- **Sign-out clears the device** (`CaSignOutGuard`, on CA and CX pages): the
+  IndexedDB database, the `ca-*` caches and the service worker are removed,
+  so a shared tablet does not keep the last engineer's reports. If anything
+  has not uploaded, it asks first: Sync, then sign out / Sign out and
+  discard / Stay signed in.
 - **Housekeeping:** synced photos older than 30 days are removed from the
   device. Unsynced photos are never removed.
+
+#### Installing on phones, tablets and laptops
+
+CA is a web app that installs from the browser; there is no app store
+build. Installing is recommended everywhere and **matters most on iPhone and
+iPad**: Safari may clear a website's stored data after about 7 days without a
+visit, which would lose anything not yet uploaded. Installed apps are exempt.
+
+| Device | How |
+|---|---|
+| iPhone / iPad (any browser) | Share → **Add to Home Screen**. The app shows these steps in a banner. |
+| Android (Chrome, Edge, Samsung Internet) | **Install app** in the app's banner, or the browser menu → Install app. |
+| Windows / Mac laptop (Chrome, Edge) | **Install app** in the banner, or the install icon in the address bar. |
+
+Data captured offline uploads the next time the app is **open** with a
+signal (iOS has no background sync). The manifest's PNG icons and the
+apple-touch-icon (`public/icons/`) are placeholders until an official square
+Parkhill asset exists.
 
 ### Architecture
 

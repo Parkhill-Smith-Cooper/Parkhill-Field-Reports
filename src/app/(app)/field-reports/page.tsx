@@ -22,6 +22,7 @@ import {
 
 import { CaNewProjectDialog } from "@/components/ca/CaNewProjectDialog";
 import { CaProjectActions } from "@/components/ca/CaProjectActions";
+import { CaSyncStatus } from "@/components/ca/CaSyncStatus";
 import { CaSourceTag } from "@/components/ca/CaSourceTag";
 import { EmptyState } from "@/components/EmptyState";
 import { SectionEyebrow } from "@/components/FieldReportsMenu";
@@ -97,9 +98,14 @@ export default function CaProjectsPage() {
       description="Select a project to record a construction administration field observation."
       width="5xl"
       actions={
-        <CaNewProjectDialog
-          onCreated={(project) => setProjects((current) => [project, ...(current ?? [])])}
-        />
+        // The sync pill counts what is waiting in EVERY project on this
+        // device, so it is useful here too, before a project is opened.
+        <Stack direction={{ base: "column", md: "row" }} align={{ base: "stretch", md: "center" }} gap="3">
+          <CaSyncStatus />
+          <CaNewProjectDialog
+            onCreated={(project) => setProjects((current) => [project, ...(current ?? [])])}
+          />
+        </Stack>
       }
     >
       {loadError ? (

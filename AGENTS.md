@@ -22,9 +22,12 @@ reference; this is the short list of things that are easy to get wrong.
 - **Do not regress CX.** Don't refactor CX code to suit CA. CA has changed
   only these CX-shared files, all additively:
   - `AppHeader` (also mounts `CaNavSearch`, which renders nothing on CX
-    pages) and `FieldReportsMenu` (switcher; no section badge), `relayState` (landing), the projects-page eyebrow,
+    pages, and `CaSignOutGuard`, which clears CA data from the device at
+    sign-out and renders nothing unless unsynced work needs a decision)
+    and `FieldReportsMenu` (switcher; no section badge), `relayState` (landing), the projects-page eyebrow,
     the root description;
-  - `proxy.ts` (matcher excludes `sw.js`, the manifest and the icon;
+  - `next.config.ts` (`Cache-Control: no-cache` on `/sw.js` only);
+  - `proxy.ts` (matcher excludes `sw.js`, the manifest and its icons;
     `/api/ca/integrations/ccr/drawing-sets` is public and checks ccr's
     app-only token itself);
   - `apiClient.ts` (`apiPutForm`, `apiGetBlob`);
@@ -60,6 +63,11 @@ reference; this is the short list of things that are easy to get wrong.
   class copies.
 - **Implementations:** chosen only in `src/repositories/ca/index.ts`. A new
   implementation must pass `tests/unit/ca/repositoryContract.test.ts`.
+- **Offline shell:** `public/sw.js` waits after installing; never add
+  `skipWaiting()` on install (the app offers "Reload"). Bump `CACHE` when the
+  caching rules change. Anything CA stores on the device must be removable
+  by `clearCaDeviceData()` (`src/lib/ca/offline/signOut.ts`): keep it in the
+  IndexedDB database or a `ca-*` cache.
 - **Offline-first CA writes:**
   - Save to IndexedDB and queue in the same transaction
     (`src/lib/ca/offline/*Store.ts`); the sync engine sends idempotent PUTs.

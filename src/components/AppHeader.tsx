@@ -4,6 +4,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 
 import { CaNavSearch } from "@/components/ca/CaNavSearch";
+import { CaSignOutGuard } from "@/components/ca/CaSignOutGuard";
 import { FieldReportsMenu } from "@/components/FieldReportsMenu";
 import { UserMenu } from "@/components/UserMenu";
 import { SESSION_COOKIE, readSessionToken } from "@/lib/auth/session";
@@ -72,6 +73,10 @@ export async function AppHeader() {
         {session && (
           <UserMenu name={session.name} email={session.email} />
         )}
+
+        {/* CA: clears CA data from the device at sign-out (asks first if
+            anything has not uploaded). Renders nothing until it must ask. */}
+        {session && <CaSignOutGuard />}
       </Flex>
     </Box>
   );

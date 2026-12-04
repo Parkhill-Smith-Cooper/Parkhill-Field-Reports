@@ -43,7 +43,7 @@ export default function CaProjectLayout({ children }: { children: React.ReactNod
     let active = true;
     fetchCaProject(projectNumber)
       .then((result) => {
-        void cacheProjects([result]);
+        void cacheProjects([result], { opened: true });
         // Keep the project's reports page (and every report in it) and its
         // specifications page loadable offline.
         keepForOffline([caProjectPath(projectNumber, "reports"), caProjectPath(projectNumber, "specs")]);

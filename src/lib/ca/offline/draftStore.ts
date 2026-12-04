@@ -2,7 +2,7 @@
 
 import type { CaDiscipline, CaReportContent } from "@/types/ca";
 
-import { openCaDb, outboxKey, requestPersistentStorage, type LocalDraft } from "./db";
+import { isStorageFull, openCaDb, outboxKey, requestPersistentStorage, STORAGE_FULL_MESSAGE, type LocalDraft } from "./db";
 import { emitCaLocalChange } from "./events";
 
 /**
@@ -21,6 +21,16 @@ export async function saveLocalDraft(input: {
   discipline?: CaDiscipline;
   createdByName?: string;
 }): Promise<LocalDraft> {
+  try {
+    return await writeDraft(input);
+  } catch (error) {
+    // Shown by the editor as is: say what happened and what to do.
+    if (isStorageFull(error)) throw new Error(STORAGE_FULL_MESSAGE, { cause: error });
+    throw error;
+  }
+}
+
+async function writeDraft(input: Parameters<typeof saveLocalDraft>[0]): Promise<LocalDraft> {
   const db = await openCaDb();
   const tx = db.transaction(["drafts", "outbox"], "readwrite");
   const previous = await tx.objectStore("drafts").get(input.id);

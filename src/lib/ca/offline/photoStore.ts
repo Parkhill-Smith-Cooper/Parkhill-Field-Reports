@@ -7,6 +7,7 @@ import {
   openCaDb,
   outboxKey,
   requestPersistentStorage,
+  storageErrorMessage,
   type LocalPhoto,
   type OutboxKind,
 } from "./db";
@@ -95,7 +96,7 @@ export async function captureFiles(
     } catch (error) {
       failed.push({
         name: file.name || "photo",
-        error: error instanceof Error ? error.message : "Could not save the photo.",
+        error: storageErrorMessage(error, "Could not save the photo."),
       });
     }
   }

@@ -69,10 +69,11 @@ export const config = {
   // definition not yet authenticated.
   //
   // Also excluded: the CA service worker script, the web app manifest and its
-  // icon. Browsers fetch the manifest without cookies, and a service worker
-  // update check must not be answered with the sign-in page. None of the
-  // three contain anything sensitive; they are static files.
+  // icons (`ca-app-icon.svg` and the PNGs under /icons/). Browsers fetch the
+  // manifest and icons without cookies, and a service worker update check
+  // must not be answered with the sign-in page. None of them contain
+  // anything sensitive; they are static files.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|parkhill-logo.png|sw.js|manifest.webmanifest|ca-app-icon.svg).*)",
+    "/((?!_next/static|_next/image|favicon.ico|parkhill-logo.png|sw.js|manifest.webmanifest|ca-app-icon.svg|icons/).*)",
   ],
 };

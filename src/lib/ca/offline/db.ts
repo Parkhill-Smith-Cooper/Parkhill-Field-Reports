@@ -124,7 +124,8 @@ export type OutboxEntry = {
 };
 
 interface CaDbSchema extends DBSchema {
-  projects: { key: string; value: CaProject & { cachedAt: string } };
+  /** `openedAt`: when the engineer last opened the project on this device. */
+  projects: { key: string; value: CaProject & { cachedAt: string; openedAt?: string } };
   photos: { key: string; value: LocalPhoto; indexes: { byProject: string } };
   pins: { key: string; value: LocalPin; indexes: { byProject: string } };
   drawings: { key: string; value: CachedDrawing; indexes: { byProject: string } };
@@ -136,7 +137,7 @@ interface CaDbSchema extends DBSchema {
 
 export type CaDb = IDBPDatabase<CaDbSchema>;
 
-const DB_NAME = "parkhill-ca-field-reports";
+export const CA_DB_NAME = "parkhill-ca-field-reports";
 /**
  * Versions only ever go up: a browser refuses to open a database at a lower
  * version than it already has (VersionError).
@@ -153,7 +154,7 @@ const RETIRED_STORES = ["sheetSets"];
 let dbPromise: Promise<CaDb> | null = null;
 
 export function openCaDb(): Promise<CaDb> {
-  dbPromise ??= openDB<CaDbSchema>(DB_NAME, DB_VERSION, {
+  dbPromise ??= openDB<CaDbSchema>(CA_DB_NAME, DB_VERSION, {
     upgrade(db, oldVersion) {
       if (oldVersion < 1) {
         db.createObjectStore("projects", { keyPath: "projectNumber" });
@@ -178,8 +179,25 @@ export function openCaDb(): Promise<CaDb> {
     blocked() {
       console.warn("[CA offline] Database upgrade blocked by another open tab.");
     },
+    // Another tab is upgrading or deleting the database (sign-out): let go,
+    // so that tab is not blocked. The next call here opens it afresh.
+    blocking() {
+      void closeCaDb();
+    },
   });
   return dbPromise;
+}
+
+/** Closes this tab's connection (sign-out deletes the database afterwards). */
+export async function closeCaDb(): Promise<void> {
+  const pending = dbPromise;
+  dbPromise = null;
+  if (!pending) return;
+  try {
+    (await pending).close();
+  } catch {
+    // It never opened.
+  }
 }
 
 /** Tests only: forget the cached connection so a fresh database is opened. */
@@ -189,6 +207,59 @@ export function resetCaDbForTests() {
 
 export function outboxKey(kind: OutboxKind, entityId: string): string {
   return `${kind}:${entityId}`;
+}
+
+/** True when a write failed because the device (or the browser's share of it) is full. */
+export function isStorageFull(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  if ((error as { name?: unknown }).name === "QuotaExceededError") return true;
+  const cause = (error as { cause?: unknown }).cause;
+  return cause !== undefined && cause !== error && isStorageFull(cause);
+}
+
+export const STORAGE_FULL_MESSAGE =
+  "This device's storage is full. Connect to sync and free up space on the device, then try again.";
+
+/** A write error as the engineer should read it. */
+export function storageErrorMessage(error: unknown, fallback: string): string {
+  if (isStorageFull(error)) return STORAGE_FULL_MESSAGE;
+  return error instanceof Error ? error.message : fallback;
+}
+
+export type StorageStatus = {
+  /** The browser has promised not to clear this site's data on its own. */
+  persisted: boolean;
+  /** Bytes used and available to this site, when the browser says. */
+  usage: number | null;
+  quota: number | null;
+};
+
+/** Share of the quota above which the engineer is warned. */
+export const STORAGE_WARN_RATIO = 0.8;
+
+export async function storageStatus(): Promise<StorageStatus> {
+  const storage = typeof navigator === "undefined" ? undefined : navigator.storage;
+  let persisted = false;
+  let usage: number | null = null;
+  let quota: number | null = null;
+  try {
+    persisted = (await storage?.persisted?.()) ?? false;
+  } catch {
+    // Unknown counts as not persisted.
+  }
+  try {
+    const estimate = await storage?.estimate?.();
+    usage = estimate?.usage ?? null;
+    quota = estimate?.quota ?? null;
+  } catch {
+    // No estimate on this browser.
+  }
+  return { persisted, usage, quota };
+}
+
+/** True when usage is known and above STORAGE_WARN_RATIO of the quota. */
+export function storageNearlyFull(status: StorageStatus): boolean {
+  return status.usage !== null && status.quota !== null && status.quota > 0 && status.usage / status.quota > STORAGE_WARN_RATIO;
 }
 
 /**
