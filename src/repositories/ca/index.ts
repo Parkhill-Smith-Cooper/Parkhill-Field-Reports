@@ -2,6 +2,7 @@ import "server-only";
 
 import { caConfig } from "@/lib/ca/config";
 import {
+  type CaActionItemSink,
   type CaDrawingSource,
   type CaFileStore,
   type CaProjectSource,
@@ -11,6 +12,7 @@ import {
 import { databaseContainer } from "@/lib/azure/cosmos";
 import { createBlobFileStore } from "@/lib/ca/files/blobFileStore";
 import { createMockFileStore } from "@/lib/ca/files/mockFileStore";
+import type { ActionItemSyncDeps } from "@/lib/ca/actionItemSync";
 import type { DrawingSyncDeps } from "@/lib/ca/drawingSync";
 import type { SpecSyncDeps } from "@/lib/ca/specSync";
 import { env } from "@/lib/env";
@@ -18,9 +20,11 @@ import { env } from "@/lib/env";
 import { createCosmosCaRepository, type CosmosContainerLike } from "./cosmosCaRepository";
 import { createMockCaRepository } from "./mockCaRepository";
 import {
+  caAppActionItemSink,
   caAppDrawingSource,
   caAppProjectSource,
   caAppSpecSource,
+  mockActionItemSink,
   mockDrawingSource,
   mockProjectSource,
   mockSpecSource,
@@ -133,6 +137,18 @@ export function getCaSpecSource(): CaSpecSource | null {
   }
 }
 
+/** Where action items are mirrored; `null` when nowhere (they stay in Field Reports). */
+export function getCaActionItemSink(): CaActionItemSink | null {
+  switch (caConfig.actionItemSink) {
+    case "mock":
+      return mockActionItemSink;
+    case "ca-app":
+      return caAppActionItemSink;
+    case "none":
+      return null;
+  }
+}
+
 /** What the UI needs to know about the current wiring (no secrets). */
 export function caRuntimeInfo() {
   return {
@@ -151,4 +167,9 @@ export function caDrawingSyncDeps(): DrawingSyncDeps {
 /** What the specification sync (`src/lib/ca/specSync.ts`) works with. */
 export function caSpecSyncDeps(): SpecSyncDeps {
   return { repo: getCaRepository(), files: getCaFileStore(), source: getCaSpecSource() };
+}
+
+/** What the action-item bridge (`src/lib/ca/actionItemSync.ts`) works with. */
+export function caActionItemSyncDeps(): ActionItemSyncDeps {
+  return { repo: getCaRepository(), sink: getCaActionItemSink() };
 }

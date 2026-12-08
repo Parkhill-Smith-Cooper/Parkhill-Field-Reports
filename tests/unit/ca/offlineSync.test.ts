@@ -13,7 +13,15 @@ import {
   updateLocalPhoto,
 } from "@/lib/ca/offline/photoStore";
 import { createPin, listLocalPins, mirrorServerPins, updatePin } from "@/lib/ca/offline/pinStore";
+import {
+  cacheTeam,
+  getCachedTeam,
+  listLocalActionItems,
+  mirrorServerActionItems,
+  saveActionItem,
+} from "@/lib/ca/offline/actionItemStore";
 import { backoffMs, createSyncEngine, type SyncTransport } from "@/lib/ca/offline/syncEngine";
+import type { ActionItemBody } from "@/services/ca/actionItemService";
 import type { DrawingMeta } from "@/services/ca/drawingService";
 import type { PinBody } from "@/services/ca/pinService";
 import type { ReportPutBody } from "@/services/ca/reportService";
@@ -36,6 +44,7 @@ function fakeServer() {
   const arrivals: string[] = [];
   const reports = new Map<string, { draft: ReportPutBody["draft"]; clientUpdatedAt: string; puts: number }>();
   const drawings = new Map<string, { meta: DrawingMeta; bytes: number; puts: number }>();
+  const actionItems = new Map<string, ActionItemBody & { puts: number }>();
   const transport: SyncTransport = {
     async putDrawing(project, id, meta, sheet) {
       arrivals.push(`drawing:${id}`);
@@ -50,6 +59,14 @@ function fakeServer() {
       arrivals.push(`pin:${id}`);
       if (!existing || body.clientUpdatedAt > existing.clientUpdatedAt) {
         pins.set(id, { ...body, puts: (existing?.puts ?? 0) + 1 });
+      }
+      return {};
+    },
+    async putActionItem(_project, id, body) {
+      arrivals.push(`actionItem:${id}`);
+      const existing = actionItems.get(id);
+      if (!existing || body.clientUpdatedAt > existing.clientUpdatedAt) {
+        actionItems.set(id, { ...body, puts: (existing?.puts ?? 0) + 1 });
       }
       return {};
     },
@@ -76,7 +93,7 @@ function fakeServer() {
       return {};
     },
   };
-  return { photos, pins, reports, drawings, arrivals, transport };
+  return { photos, pins, reports, drawings, actionItems, arrivals, transport };
 }
 
 beforeEach(() => {
@@ -163,6 +180,7 @@ describe("sync engine", () => {
     const transport: SyncTransport = {
       putPhoto: async () => Promise.reject(httpError(401)),
       putPin: async () => Promise.reject(httpError(401)),
+      putActionItem: async () => Promise.reject(httpError(401)),
       putReport: async () => Promise.reject(httpError(401)),
       putDrawing: async () => Promise.reject(httpError(401)),
     };
@@ -385,5 +403,97 @@ describe("deleting photos", () => {
     await engine.syncNow();
     expect(server.photos.has(saved[0])).toBe(false);
     expect(await listLocalPhotos(PROJECT)).toEqual([]);
+  });
+});
+
+describe("action items", () => {
+  it("are saved on the device, queued once, and sync after their pin", async () => {
+    const server = fakeServer();
+    const engine = createSyncEngine({ transport: server.transport, isOnline: () => true });
+    const pin = await createPin(PROJECT, { drawingId: "cadwg_1", x: 0.2, y: 0.3, reportId: "carep_1" });
+    const item = await saveActionItem(PROJECT, { id: pin.id, reportId: "carep_1" }, { deleted: false });
+    expect(item).toMatchObject({ id: `caai_${pin.id}`, status: "open", assignees: [], dueDate: "", syncState: "pending" });
+    expect(item).not.toHaveProperty("deleted");
+    await saveActionItem(PROJECT, { id: pin.id, reportId: "carep_1" }, { assignees: [" GC@x.com ", "gc@x.com"], dueDate: "2026-12-31" });
+    expect(await (await openCaDb()).count("outbox")).toBe(2); // the pin and its action item
+
+    await engine.syncNow();
+
+    expect(server.arrivals).toEqual([`pin:${pin.id}`, `actionItem:caai_${pin.id}`]);
+    expect(server.actionItems.get(`caai_${pin.id}`)).toMatchObject({
+      pinId: pin.id,
+      reportId: "carep_1",
+      status: "open",
+      assignees: ["gc@x.com"],
+      dueDate: "2026-12-31",
+      puts: 1,
+    });
+    expect((await listLocalActionItems(PROJECT))[0].syncState).toBe("synced");
+  });
+
+  it("switched off and on again is the same item; the latest version goes out", async () => {
+    const server = fakeServer();
+    const engine = createSyncEngine({ transport: server.transport, isOnline: () => false });
+    const pin = { id: "capin_x", reportId: "carep_1" };
+    await saveActionItem(PROJECT, pin, { deleted: false });
+    await saveActionItem(PROJECT, pin, { deleted: true });
+    await saveActionItem(PROJECT, pin, { status: "sent-for-review", deleted: false });
+    await engine.syncNow(); // offline: nothing sent
+    expect(server.actionItems.size).toBe(0);
+
+    const online = createSyncEngine({ transport: server.transport, isOnline: () => true });
+    await online.syncNow();
+    const sent = server.actionItems.get("caai_capin_x")!;
+    expect(sent).toMatchObject({ status: "sent-for-review", puts: 1 });
+    expect(sent.deleted).toBeUndefined();
+  });
+
+  it("mirrors the server's copy (e.g. closed in the CA app) without queuing it, but never over an unsynced edit", async () => {
+    const pin = { id: "capin_y", reportId: "carep_1" };
+    const local = await saveActionItem(PROJECT, pin, { deleted: false });
+    const closed = {
+      ...local,
+      status: "closed" as const,
+      clientUpdatedAt: "2099-01-01T00:00:00.000Z",
+      ccr: { id: "ccr-1", numberDisplay: "AI-001", syncedVersion: "2099-01-01T00:00:00.000Z" },
+    };
+    const { syncState: _s, lastError: _e, ...serverCopy } = closed;
+    void _s;
+    void _e;
+
+    // Unsynced here: kept, taking only the server's CA app link.
+    expect(await mirrorServerActionItems(PROJECT, [serverCopy])).toBe(1);
+    expect((await listLocalActionItems(PROJECT))[0]).toMatchObject({ status: "open", syncState: "pending", ccr: { numberDisplay: "AI-001" } });
+    expect(await mirrorServerActionItems(PROJECT, [serverCopy])).toBe(0);
+
+    const db = await openCaDb();
+    await db.put("actionItems", { ...local, syncState: "synced" });
+    await db.clear("outbox");
+    expect(await mirrorServerActionItems(PROJECT, [serverCopy])).toBe(1);
+    expect((await listLocalActionItems(PROJECT))[0]).toMatchObject({ status: "closed", syncState: "synced", ccr: { numberDisplay: "AI-001" } });
+    expect(await db.count("outbox")).toBe(0);
+
+    // An edit made after that starts from the closed copy.
+    const reopened = await saveActionItem(PROJECT, pin, { status: "open" });
+    expect(reopened.clientUpdatedAt > closed.clientUpdatedAt).toBe(true);
+  });
+
+  it("takes the CA app link for the same version (it is the server's alone)", async () => {
+    const local = await saveActionItem(PROJECT, { id: "capin_z", reportId: "carep_1" }, { deleted: false });
+    const db = await openCaDb();
+    await db.put("actionItems", { ...local, syncState: "synced" });
+    const { syncState: _s, lastError: _e, ...same } = local;
+    void _s;
+    void _e;
+    expect(await mirrorServerActionItems(PROJECT, [{ ...same, ccr: { id: "ccr-9", numberDisplay: "AI-009" } }])).toBe(1);
+    expect((await listLocalActionItems(PROJECT))[0].ccr).toEqual({ id: "ccr-9", numberDisplay: "AI-009" });
+    expect(await mirrorServerActionItems(PROJECT, [{ ...same }])).toBe(1);
+    expect((await listLocalActionItems(PROJECT))[0]).not.toHaveProperty("ccr");
+  });
+
+  it("keeps the project team for assigning offline", async () => {
+    expect(await getCachedTeam(PROJECT)).toEqual([]);
+    await cacheTeam(PROJECT, [{ name: "Amy", email: "amy@x.com" }]);
+    expect(await getCachedTeam(PROJECT)).toEqual([{ name: "Amy", email: "amy@x.com" }]);
   });
 });

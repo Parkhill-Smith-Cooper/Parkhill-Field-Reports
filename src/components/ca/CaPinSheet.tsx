@@ -15,14 +15,23 @@ import {
 import { useState } from "react";
 import { LuMapPin, LuTrash2 } from "react-icons/lu";
 
+import {
+  CaActionItemEditor,
+  EMPTY_ACTION_ITEM,
+  sameDraft,
+  type ActionItemDraft,
+} from "@/components/ca/actionItems/CaActionItemEditor";
+import { CaActionItemCcrStatus, CaActionItemSwitch } from "@/components/ca/actionItems/CaActionItemParts";
 import { FormField } from "@/components/FormField";
 import { notifyError } from "@/components/ui/toaster";
+import type { CaActionItemView } from "@/hooks/ca/useCaActionItems";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import type { CaPinView } from "@/hooks/ca/useCaPins";
 import { useOnline } from "@/hooks/ca/useOnline";
 import { useSpeechToText } from "@/hooks/ca/useSpeechToText";
 import { appendDictation, DICTATION_NEEDS_SIGNAL } from "@/lib/ca/dictation";
 import { isPlaced, pinName } from "@/lib/ca/pins";
+import type { CaTeamMember } from "@/types/ca";
 
 import { CaCaptureBar } from "./CaCaptureBar";
 import { CaDictationButton } from "./CaDictationButton";
@@ -53,6 +62,18 @@ export function CaPinSheet(props: {
   onPlace?: () => void;
   /** Called on close when the pin has no name, note or photos (a point just added and left empty). */
   onDiscardEmpty?: () => void;
+  /**
+   * The pin's action item: its switch and fields, saved with "Save". Absent
+   * where an action item cannot be raised (no report to raise it in).
+   */
+  actionItem?: {
+    item: CaActionItemView | undefined;
+    team: CaTeamMember[];
+    /** The project is linked to the CA app, so the item is mirrored there. */
+    linked: boolean;
+    /** `null` switches it off. */
+    onSave: (draft: ActionItemDraft | null) => Promise<unknown>;
+  };
 }) {
   return (
     <Dialog.Root
@@ -100,8 +121,17 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
   const dictation = useSpeechToText();
   const online = useOnline();
 
+  // The action item as it is now, and as edited here (saved with the pin).
+  const ai = props.actionItem;
+  const savedAi: ActionItemDraft | null = ai?.item
+    ? { status: ai.item.status, assignees: ai.item.assignees, dueDate: ai.item.dueDate }
+    : null;
+  const [aiDraft, setAiDraft] = useState<ActionItemDraft | null>(savedAi);
+  const aiDirty = Boolean(ai) && (savedAi === null || aiDraft === null ? savedAi !== aiDraft : !sameDraft(savedAi, aiDraft));
+
   const here = photos.filter((p) => p.pinId === pin.id);
-  const dirty = label !== pin.label || note !== pin.note;
+  const pinDirty = label !== pin.label || note !== pin.note;
+  const dirty = pinDirty || aiDirty;
   const placed = isPlaced(pin);
   const name = pinName(pin, number, !placed);
   const noun = placed ? "pin" : "location point";
@@ -179,6 +209,40 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
             </HStack>
           </FormField>
 
+          {ai && (
+            <Stack
+              gap="4"
+              borderWidth="1px"
+              borderRadius="md"
+              p="4"
+              borderColor={aiDraft ? "brand.solid" : "border"}
+              data-testid="ca-pin-action-item"
+            >
+              <HStack justify="space-between" gap="3">
+                <Stack gap="0">
+                  <Text fontWeight="semibold">Action item</Text>
+                  <Text fontSize="sm" color="fg.muted">
+                    Track this observation until it is resolved
+                    {ai.linked ? ", here and in the CA App." : "."}
+                  </Text>
+                </Stack>
+                <CaActionItemSwitch
+                  hideLabel
+                  size="lg"
+                  checked={aiDraft !== null}
+                  testId="ca-pin-action-item-switch"
+                  onChange={(on) => setAiDraft(on ? (savedAi ?? EMPTY_ACTION_ITEM) : null)}
+                />
+              </HStack>
+              {aiDraft && (
+                <>
+                  <CaActionItemEditor value={aiDraft} onChange={setAiDraft} team={ai.team} />
+                  {ai.item && <CaActionItemCcrStatus item={ai.item} linked={ai.linked} />}
+                </>
+              )}
+            </Stack>
+          )}
+
           {!placed && onPlace && (
             <Button
               variant="outline"
@@ -225,7 +289,17 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
           size="lg"
           disabled={!dirty}
           loading={saving}
-          onClick={() => run(() => onSave({ label: label.trim(), note }), `Could not save the ${noun}`, true)}
+          onClick={() =>
+            run(
+              async () => {
+                // The pin first: its action item is synced after it.
+                if (pinDirty) await onSave({ label: label.trim(), note });
+                if (ai && aiDirty) await ai.onSave(aiDraft);
+              },
+              `Could not save the ${noun}`,
+              true,
+            )
+          }
         >
           Save {noun}
         </Button>

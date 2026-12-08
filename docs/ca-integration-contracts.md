@@ -55,7 +55,8 @@ All blank placeholders are in `.env.example`. No CA setting is a secret.
 | `CA_APP_API_SCOPE` | Entra scope: `api://4c90a6d1-7ffa-47df-8d48-46b9e9f698af/.default` (ccr's `contract-management-app`) | required for `ca-app`, as above |
 | `CA_SYNC_TENANT_ID` | Entra tenant id | blank: ccr's drawing-set push answers 503; sets still sync on access (§5) |
 | `CA_SYNC_API_AUDIENCE` | audience of ccr's token: Field Reports' Application ID URI and/or client id (comma-separated) | as above |
-| `CA_SYNC_ALLOWED_CLIENT_ID` | client id of ccr's managed identity, the only caller accepted | as above |
+| `CA_SYNC_ALLOWED_CLIENT_ID` | client id of ccr's managed identity, the only caller accepted | as above. All three also gate ccr's action-item push (§5) |
+| `CA_ACTION_ITEM_SINK` | `mock` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app`: action items on linked projects are mirrored to ccr's Action Items module (§5). `none`: they stay in Field Reports. Tests use `mock` |
 | `COSMOS_CA_PROJECTS_CONTAINER` | name | `caProjects` |
 | `COSMOS_CA_CAPTURE_CONTAINER` | name | `caCapture` |
 | `COSMOS_CA_DRAWINGS_CONTAINER` | name | `caDrawings` |
@@ -137,7 +138,10 @@ duplicates.
 | `GET /api/ca/search?q=…` | Nav-bar search, 2–100 characters: `{projects, reports}`. Projects by number, name or client; reports in every project by number, author, discipline or project. At most 20 of each |
 | `GET /api/ca/projects/{p}/photos` | Photos with read URLs |
 | `PUT /api/ca/projects/{p}/photos/{photoId}` | Idempotent multipart upload: `meta` (JSON, optional `reportId`, kept from the first sync) + `file` (JPEG, first time only). Newer `clientUpdatedAt` wins |
-| `GET /api/ca/projects/{p}/pins`, `PUT …/pins/{pinId}` | Pins. Deletion is `deleted: true`. Newer edit wins |
+| `GET /api/ca/projects/{p}/pins`, `PUT …/pins/{pinId}` | Pins. Deletion is `deleted: true`. Newer edit wins. A changed label or note re-sends the pin's action item to ccr |
+| `GET /api/ca/projects/{p}/action-items`, `PUT …/action-items/{itemId}` | Action items (one per pin; `itemId` is `caai_{pinId}`). Switching off is `deleted: true`. Newer edit wins; the `ccr` link is the server's and never taken from a body. On a linked project the item is sent to ccr after the response, and the list retries any it still lacks (§5) |
+| `GET /api/ca/projects/{p}/action-items/team` | `{team: [{name, email}]}`: ccr's project team, for assigning. Empty for a hand-entered project |
+| `POST /api/ca/integrations/ccr/action-items` | **ccr → Field Reports**, no session: `{projectNumber, fieldReportsId, event: "updated" \| "deleted"}` with ccr's app-only token and the `FieldReports.ActionItemSync` role. 202; reads the item back from ccr after the response |
 | `GET /api/ca/projects/{p}/drawings`, `PUT/PATCH …/drawings/{drawingId}` | Drawing sheets. PUT is multipart: `meta` (with `drawingSetId` for a sheet of an uploaded set) + sheet **image**. PATCH renames or marks superseded |
 | `GET /api/ca/projects/{p}/source-drawings[?ref=…]` | What `CaDrawingSource` offers (each with `imported`: a drawing, or a live drawing set, carries its `externalRef`), or one offer's file, streamed |
 | `GET /api/ca/projects/{p}/drawing-sets` | Drawing sets (not removed), with their sheets and a read URL for the PDF, and `syncing`. Also reconciles the project with ccr (at most every 5 minutes; waits up to 8 s for it) |
@@ -380,6 +384,35 @@ type CaSourceSpecSection = { externalRef; sectionKey; sectionNumber; division; t
                              sizeBytes?; uploadedAt? };
 ```
 
+### Action items (`ca-app`): `actionItemSync.ts`, `ccrActionItems.ts`, `sources.ts`
+
+An observation (a pin, or a location point) can be switched on as an
+**action item** in the Capture step (the pin sheet, a photo group's header,
+or a location point's row) and is tracked on the project's **Action Items**
+tab: status (`open` | `sent-for-review` | `closed`, ccr's three), assignees
+(emails), due date. Offline-first like pins: saved on the device and queued
+(outbox kind `actionItem`, after `pin`).
+
+Field Reports shows **only the items it created**; it never lists ccr's own
+action items. On a project linked to the CA app (`isLinkedToCaApp`), each one
+is mirrored in ccr's Action Items module, both ways:
+
+| Direction | How |
+| --- | --- |
+| Field Reports → ccr | After the device's PUT is stored, `pushActionItem` calls ccr with the app-only token (role **`FieldReports.ActionItems`**): `PUT /api/action-items/service/projects/number/{n}/items/{fieldReportsId}` creates or updates it, `DELETE` the same path when switched off. The CA app's acceptance is recorded as `ccr.syncedVersion`; until it equals the item's `clientUpdatedAt` the item is retried whenever the project's list is read (throttled like the drawing sync) |
+| ccr refuses | 409 `{message, item}` (closing by someone who is neither the creator nor the project's PC seat). Field Reports adopts ccr's state as a newer version and shows `ccr.error` |
+| ccr → Field Reports | A person changing or deleting one of these items in ccr makes ccr `POST /api/ca/integrations/ccr/action-items` (role **`FieldReports.ActionItemSync`**). Field Reports reads the item back (`GET …/items/{fieldReportsId}`) and adopts status, assignees and due date, unless it holds a newer edit not yet sent (then that edit is sent). Deleted there: switched off here |
+| Team | `GET …/team` lists `project.team` (name, email) for the assignee picker; cached on the device |
+
+Field mapping: title = the pin's name (label, or "Pin N (sheet)"); comments =
+the pin's note and "From Field Report NNN."; `origin = {app: "field-reports",
+fieldReportsId, reportId, pinId}`; ccr's item id is derived from the Field
+Reports id, so a retried create never makes a second item. The acting
+engineer's UPN is sent as `actor`; ccr applies its close rule to them (the
+creator, or the project's PC roster seat; ccr's Entra-group check needs an
+object id Field Reports does not send). Photos are not copied to ccr's
+attachments (open question 11).
+
 ### `CaReportRenderer` (optional)
 
 Server-side PDF of an issued revision, for a consistent filename or for pushing
@@ -402,6 +435,11 @@ Defined once in [`src/types/ca.ts`](../src/types/ca.ts).
 - **CaPin**: drawingId, `x`/`y` as fractions (0–1) of the sheet, label, note,
   `deleted`. A pin's photos are the photos whose `pinId` points to it. The link
   is stored on the photo only.
+- **CaActionItem**: id `caai_{pinId}` (one per pin), `pinId`, `reportId`
+  (fixed by the first write), `status`, `assignees`, `dueDate`,
+  `clientUpdatedAt`, `deleted`, `updatedBy`, and `ccr` (server-only: ccr id,
+  `numberDisplay`, `syncedVersion`, `error`). Title and description are the
+  pin's label and note, never stored twice.
 - **CaDrawing**: the sheet image (`filePath`, `width`, `height`), original file
   name, PDF `page`/`pageCount`, source and externalRef, `isCurrent`
   (superseded sheets are kept).
@@ -450,3 +488,9 @@ Nothing in the code assumes an answer to these.
 10. **Sheet images on the server.** Sheets are rendered on the first device to
     open them. Rendering every sheet on the server at sync time would need
     PDF tooling there (e.g. a canvas package); not needed so far.
+11. **Action item photos.** Should an action item's photos be copied to ccr's
+    attachment folder? Today ccr gets the title, note and report number only.
+12. **Action items (admin).** *Built in both apps (§5).* *To do:* the
+    `FieldReports.ActionItems` app role on ccr's registration, assigned to
+    Field Reports' managed identity; the `FieldReports.ActionItemSync` app
+    role on Field Reports' registration, assigned to ccr's managed identity.

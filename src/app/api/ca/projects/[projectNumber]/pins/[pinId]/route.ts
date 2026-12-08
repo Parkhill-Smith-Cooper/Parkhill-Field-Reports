@@ -1,9 +1,13 @@
+import { after } from "next/server";
+
 import { apiError } from "@/lib/apiResponse";
+import { pushActionItemSafely } from "@/lib/ca/actionItemSync";
 import { caRoute, projectParam } from "@/lib/ca/apiRoute";
 import { validatePin } from "@/lib/ca/validation";
 import { currentUser } from "@/lib/currentUser";
 import { isValidGeneratedId } from "@/lib/validation";
-import { getCaRepository } from "@/repositories/ca";
+import { actionItemIdForPin } from "@/lib/ca/ids";
+import { caActionItemSyncDeps, getCaRepository } from "@/repositories/ca";
 import type { CaPin } from "@/types/ca";
 
 /**
@@ -40,6 +44,7 @@ export async function PUT(request: Request, { params }: Params) {
       return apiError("The drawing for this pin was not found.", 404);
     }
 
+    const before = (await repo.pins.list(p.projectNumber)).find((existing) => existing.id === pinId);
     const pin = await repo.pins.upsert({
       id: pinId,
       projectNumber: p.projectNumber,
@@ -53,6 +58,15 @@ export async function PUT(request: Request, { params }: Params) {
       clientUpdatedAt: b.clientUpdatedAt,
       ...(b.deleted ? { deleted: true } : {}),
     });
+    // The pin's label and note are its action item's title and description
+    // in the CA app: send them again when they change.
+    if (before && (before.label !== pin.label || before.note !== pin.note)) {
+      const itemId = actionItemIdForPin(pinId);
+      const item = await repo.actionItems.get(p.projectNumber, itemId);
+      if (item && !item.deleted) {
+        after(() => pushActionItemSafely(caActionItemSyncDeps, p.projectNumber, itemId, { force: true }));
+      }
+    }
     return Response.json({ pin });
   });
 }

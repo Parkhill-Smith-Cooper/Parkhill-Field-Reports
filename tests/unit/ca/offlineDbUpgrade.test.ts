@@ -26,6 +26,8 @@ describe("on-device database upgrades", () => {
   it("creates every store on a fresh device", async () => {
     const db = await openCaDb();
     expect([...db.objectStoreNames].sort()).toEqual([
+      "actionItemTeams",
+      "actionItems",
       "drafts",
       "drawingSetIndex",
       "drawings",
@@ -48,7 +50,7 @@ describe("on-device database upgrades", () => {
     old.close();
 
     const db = await openCaDb();
-    expect(db.version).toBe(5);
+    expect(db.version).toBe(6);
     expect([...db.objectStoreNames]).not.toContain("sheetSets");
     expect([...db.objectStoreNames]).toContain("drawingSetIndex");
     expect(await db.get("photos", "caph_1")).toMatchObject({ projectNumber: "MOCK-1" });
@@ -69,7 +71,7 @@ describe("on-device database upgrades", () => {
     old.close();
 
     const db = await openCaDb();
-    expect(db.version).toBe(5);
+    expect(db.version).toBe(6);
     expect(await db.get("drafts", "carep_1")).toMatchObject({ projectNumber: "MOCK-1" });
     await db.put("drawingSetIndex", {
       id: "dcset_1",
@@ -91,7 +93,7 @@ describe("on-device database upgrades", () => {
     old.close();
 
     const db = await openCaDb();
-    expect(db.version).toBe(5);
+    expect(db.version).toBe(6);
     expect(await db.get("drawingSetIndex", "dcset_1")).toMatchObject({ projectNumber: "MOCK-1" });
     await db.put("specSections", {
       id: "dcspec_1",
@@ -101,5 +103,39 @@ describe("on-device database upgrades", () => {
       cachedAt: "2026-11-19T00:00:00.000Z",
     });
     expect(await db.getAllFromIndex("specSections", "byProject", "MOCK-1")).toHaveLength(1);
+  });
+
+  it("opens a version-5 database, adding the action-item stores and keeping data", async () => {
+    const old = await openDB(DB_NAME, 5, {
+      upgrade(db) {
+        createV1Stores(db as unknown as IDBDatabase);
+        const raw = db as unknown as IDBDatabase;
+        raw.createObjectStore("drawingSetIndex", { keyPath: "id" }).createIndex("byProject", "projectNumber");
+        raw.createObjectStore("specSections", { keyPath: "id" }).createIndex("byProject", "projectNumber");
+      },
+    });
+    await old.put("pins", { id: "capin_1", projectNumber: "MOCK-1" });
+    await old.put("outbox", { key: "pin:capin_1", kind: "pin", entityId: "capin_1" });
+    old.close();
+
+    const db = await openCaDb();
+    expect(db.version).toBe(6);
+    expect(await db.get("pins", "capin_1")).toMatchObject({ projectNumber: "MOCK-1" });
+    expect(await db.get("outbox", "pin:capin_1")).toMatchObject({ kind: "pin" });
+    await db.put("actionItems", {
+      id: "caai_capin_1",
+      projectNumber: "MOCK-1",
+      pinId: "capin_1",
+      reportId: "carep_1",
+      status: "open",
+      assignees: [],
+      dueDate: "",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      clientUpdatedAt: "2026-12-07T00:00:00.000Z",
+      syncState: "pending",
+    });
+    expect(await db.getAllFromIndex("actionItems", "byProject", "MOCK-1")).toHaveLength(1);
+    await db.put("actionItemTeams", { projectNumber: "MOCK-1", team: [], cachedAt: "2026-12-07T00:00:00.000Z" });
+    expect(await db.get("actionItemTeams", "MOCK-1")).toMatchObject({ team: [] });
   });
 });

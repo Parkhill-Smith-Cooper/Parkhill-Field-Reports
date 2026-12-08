@@ -29,6 +29,9 @@ const PUBLIC_PATHS = new Set([
   "/api/ca/integrations/ccr/drawing-sets",
   // Its specifications push, under the same token check.
   "/api/ca/integrations/ccr/specifications",
+  // Its action-item push (an item Field Reports created changed there),
+  // under the same token check.
+  "/api/ca/integrations/ccr/action-items",
 ]);
 
 export async function proxy(request: NextRequest) {

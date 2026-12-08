@@ -7,8 +7,9 @@ import { CA_HOME } from "@/lib/navigation";
  * discipline). `capture` and `route` only redirect there now: those steps
  * live inside each report (`caReportPath(..., step)`). `specs` is the
  * project's specifications, synced from the CA application, read only.
+ * `actions` is the project's action items (observations flagged in reports).
  */
-export type CaProjectTab = "capture" | "reports" | "route" | "specs";
+export type CaProjectTab = "capture" | "reports" | "route" | "specs" | "actions";
 
 export function caProjectPath(projectNumber: string, tab: CaProjectTab = "reports"): string {
   return `${CA_HOME}/${encodeURIComponent(projectNumber)}/${tab}`;

@@ -4,6 +4,7 @@ import { Box, Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LuArrowRight, LuChevronRight, LuCloudDownload, LuCloudOff, LuImages, LuMap, LuMapPin, LuMapPinPlus, LuPlus, LuX } from "react-icons/lu";
 
+import { CaActionItemStatusBadge, CaActionItemSwitch } from "@/components/ca/actionItems/CaActionItemParts";
 import { CaAddDrawingDialog } from "@/components/ca/CaAddDrawingDialog";
 import { CaCaptureBar } from "@/components/ca/CaCaptureBar";
 import { CaDrawingPicker, drawingLabel } from "@/components/ca/CaDrawingPicker";
@@ -17,6 +18,7 @@ import { CaStateLink } from "@/components/ca/CaStateLink";
 import { EmptyState } from "@/components/EmptyState";
 import { notifyError } from "@/components/ui/toaster";
 import { useCaProject } from "@/context/CaProjectContext";
+import { useCaActionItems, useCaTeam } from "@/hooks/ca/useCaActionItems";
 import { useCaPhotos } from "@/hooks/ca/useCaPhotos";
 import { useCaPins } from "@/hooks/ca/useCaPins";
 import { useReportSheets } from "@/hooks/ca/useReportSheets";
@@ -31,6 +33,7 @@ import {
 import { groupPhotosByPin, NO_PIN_GROUP } from "@/lib/ca/photoGroups";
 import { isReportSheet } from "@/lib/ca/sheetDisciplines";
 import { isPlaced, numberPins, pinNameMap } from "@/lib/ca/pins";
+import { isLinkedToCaApp } from "@/lib/ca/projectLink";
 import { photosOfReport } from "@/lib/ca/reportPhotos";
 import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
@@ -70,12 +73,22 @@ const SectionLabel = ({ children }: { children: React.ReactNode }) => (
  * so the step works with no signal once the drawing has been opened online.
  */
 export function CaReportCaptureStep({ reportId }: { reportId: string }) {
-  const { projectNumber } = useCaProject();
+  const { projectNumber, project } = useCaProject();
   const { photos: allPhotos, loaded, serverReachable, editPhoto, deletePhoto } = useCaPhotos(projectNumber);
   const sheets = useReportSheets(projectNumber, reportId);
   const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, addedMany } = sheets.drawingsHook;
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
   const { pins, dropPin, addPoint, editPin, deletePin } = useCaPins(projectNumber);
+  const actionItems = useCaActionItems(projectNumber);
+  const team = useCaTeam(projectNumber);
+  const linked = isLinkedToCaApp(project);
+  /** Flags (or un-flags) an observation as an action item, raised in this report. */
+  const flagPin = (pinId: string, on: boolean) =>
+    actionItems.setFlag({ id: pinId, reportId }, on).catch((error) => notifyError("Could not save the action item", error));
+  const groupActionItems = {
+    statusOf: (pinId: string) => actionItems.forPin(pinId)?.status,
+    onToggle: (pinId: string, on: boolean) => void flagPin(pinId, on),
+  };
 
   /** The sheet picked on this visit to the page; wins over the remembered one. */
   const [picked, setPicked] = useState<string | null>(null);
@@ -415,6 +428,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
                   onOpen={(p) => setOpenPhotoId(p.id)}
                   onSelectGroup={() => {}}
                   onOpenPin={openPinFromGroup}
+                  actionItems={groupActionItems}
                 />
               )}
             </Stack>
@@ -430,35 +444,53 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
           <Stack gap="0" borderWidth="1px" borderColor="line" borderRadius="md" overflow="hidden">
             {points.map((point, i) => {
               const count = photoCount.get(point.id) ?? 0;
+              const item = actionItems.forPin(point.id);
               return (
-                <Button
+                <HStack
                   key={point.id}
-                  variant="ghost"
-                  h="auto"
-                  minH="56px"
-                  py="3"
-                  px="4"
-                  borderRadius="0"
+                  gap="0"
                   borderTopWidth={i === 0 ? "0" : "1px"}
                   borderColor="line"
-                  justifyContent="space-between"
-                  textAlign="left"
-                  whiteSpace="normal"
-                  data-testid="ca-location-point"
-                  onClick={() => setOpenPinId(point.id)}
+                  data-testid="ca-location-point-row"
                 >
-                  <Stack gap="0.5" minW="0" flex="1">
-                    <Text fontWeight="semibold" truncate>
-                      {pinNames.get(point.id)}
-                    </Text>
-                    <Text fontSize="sm" color="fg.muted" fontWeight="normal" lineClamp={1}>
-                      {[point.note.trim(), `${count} photo${count === 1 ? "" : "s"}`, point.syncState === "synced" ? "" : "waiting to upload"]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
-                  </Stack>
-                  <LuChevronRight aria-hidden />
-                </Button>
+                  <Button
+                    variant="ghost"
+                    flex="1"
+                    minW="0"
+                    h="auto"
+                    minH="56px"
+                    py="3"
+                    px="4"
+                    borderRadius="0"
+                    justifyContent="space-between"
+                    textAlign="left"
+                    whiteSpace="normal"
+                    data-testid="ca-location-point"
+                    onClick={() => setOpenPinId(point.id)}
+                  >
+                    <Stack gap="0.5" minW="0" flex="1">
+                      <Text fontWeight="semibold" truncate>
+                        {pinNames.get(point.id)}
+                      </Text>
+                      <Text fontSize="sm" color="fg.muted" fontWeight="normal" lineClamp={1}>
+                        {[point.note.trim(), `${count} photo${count === 1 ? "" : "s"}`, point.syncState === "synced" ? "" : "waiting to upload"]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </Text>
+                    </Stack>
+                    <LuChevronRight aria-hidden />
+                  </Button>
+                  <HStack gap="2" px="3" flexShrink={0} data-testid="ca-location-point-action-item">
+                    {item && <CaActionItemStatusBadge status={item.status} />}
+                    <CaActionItemSwitch
+                      size="sm"
+                      hideLabel
+                      label={`Action item: ${pinNames.get(point.id) ?? "location point"}`}
+                      checked={Boolean(item)}
+                      onChange={(on) => void flagPin(point.id, on)}
+                    />
+                  </HStack>
+                </HStack>
               );
             })}
           </Stack>
@@ -506,6 +538,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
                   onOpen={(p) => setOpenPhotoId(p.id)}
                   onSelectGroup={() => {}}
                   onOpenPin={openPinFromGroup}
+                  actionItems={groupActionItems}
                 />
               )
             )}
@@ -559,7 +592,22 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
               }
             : undefined
         }
-        onDiscardEmpty={openPin && !isPlaced(openPin) ? () => void deletePin(openPin.id) : undefined}
+        onDiscardEmpty={
+          openPin && !isPlaced(openPin) && !actionItems.forPin(openPin.id) ? () => void deletePin(openPin.id) : undefined
+        }
+        actionItem={
+          openPin
+            ? {
+                item: actionItems.forPin(openPin.id),
+                team,
+                linked,
+                onSave: (draft) =>
+                  draft
+                    ? actionItems.edit({ id: openPin.id, reportId }, draft)
+                    : actionItems.setFlag({ id: openPin.id, reportId }, false),
+              }
+            : undefined
+        }
       />
 
       <CaPhotoSheet

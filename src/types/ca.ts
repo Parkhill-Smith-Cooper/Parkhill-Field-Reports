@@ -332,6 +332,70 @@ export type CaPin = {
 };
 
 // ---------------------------------------------------------------------------
+// Action items
+// ---------------------------------------------------------------------------
+
+/** Mirrors the CA app's "Open", "Sent for Review" and "Closed". */
+export const CA_ACTION_ITEM_STATUSES = ["open", "sent-for-review", "closed"] as const;
+export type CaActionItemStatus = (typeof CA_ACTION_ITEM_STATUSES)[number];
+
+export const CA_ACTION_ITEM_STATUS_LABELS: Record<CaActionItemStatus, string> = {
+  open: "Open",
+  "sent-for-review": "Sent for Review",
+  closed: "Closed",
+};
+
+/**
+ * Where an action item stands in the CA application (parkhill-ccr). Written
+ * by the server only; a device never sends it.
+ */
+export type CaActionItemCcrLink = {
+  /** The item's id in the CA app, once it has been created there. */
+  id?: string;
+  /** The CA app's number for it, e.g. "AI-007". */
+  numberDisplay?: string;
+  /**
+   * The `clientUpdatedAt` of the version the CA app last holds. The item
+   * still needs sending while this differs from the item's own.
+   */
+  syncedVersion?: string;
+  syncedAt?: string;
+  /** Why the CA app refused the last change (it kept its own state). */
+  error?: string;
+};
+
+/**
+ * An observation (pin) flagged for follow-up. One per pin: the id is derived
+ * from the pin's (`actionItemIdForPin`), so flagging the same pin on two
+ * devices offline can never make two items. Title and description are not
+ * stored: they are the pin's label and note, so they never go stale.
+ *
+ * Switching it off is `deleted: true` (a tombstone), like pins and photos.
+ */
+export type CaActionItem = {
+  id: string;
+  projectNumber: string;
+  pinId: string;
+  /** The report it was raised in, fixed by its first sync. */
+  reportId: string;
+  status: CaActionItemStatus;
+  /** Email addresses, as the CA app keeps them. */
+  assignees: string[];
+  /** yyyy-mm-dd, or "" for none. */
+  dueDate: string;
+  createdAt: string;
+  createdBy: string;
+  /** Who made the latest edit (set by the server); the CA app checks their rights. */
+  updatedBy?: string;
+  clientUpdatedAt: string;
+  deleted?: boolean;
+  ccr?: CaActionItemCcrLink;
+};
+
+/** A CA app team member, offered when assigning an action item. */
+export type CaTeamMember = { name: string; email: string };
+
+// ---------------------------------------------------------------------------
 // Field Observation Report
 // ---------------------------------------------------------------------------
 

@@ -185,6 +185,7 @@ describe("offline drafts", () => {
     const transport: SyncTransport = {
       putPhoto: async () => ({}),
       putPin: async () => ({}),
+      putActionItem: async () => ({}),
       putDrawing: async () => ({}),
       putReport: async (_p, _id, body) => {
         puts.push(body);

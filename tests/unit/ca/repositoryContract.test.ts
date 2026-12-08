@@ -6,7 +6,7 @@ import { createCosmosCaRepository } from "@/repositories/ca/cosmosCaRepository";
 import { createMockCaRepository } from "@/repositories/ca/mockCaRepository";
 
 import { fakeContainer } from "./fakeCosmos";
-import { photo, pin, PROJECT, reportInput } from "./fixtures";
+import { actionItem, photo, pin, PROJECT, reportInput } from "./fixtures";
 
 /**
  * The same behaviour, checked against both repository implementations: the
@@ -60,6 +60,51 @@ describe.each(implementations)("CA repository contract: %s", (_name, make) => {
     expect(list[0]).not.toHaveProperty("type");
     await repo.photos.upsert(photo("caph_1", { deleted: true, clientUpdatedAt: "2026-07-16T00:00:00.000Z" }));
     expect((await repo.photos.get(PROJECT, "caph_1"))?.deleted).toBe(true);
+  });
+
+  it("action items: newer edit wins; creation, pin and report fixed; CA app link kept", async () => {
+    const repo = await withProject();
+    await repo.actionItems.upsert(actionItem("capin_1", { assignees: ["a@x.com"] }));
+    await repo.actionItems.upsert(actionItem("capin_1")); // retry
+    // Only the server writes the CA app link.
+    await repo.actionItems.update(PROJECT, "caai_capin_1", (item) => ({ ...item, ccr: { id: "ccr-1", numberDisplay: "AI-001" } }));
+    await repo.actionItems.upsert(
+      actionItem("capin_1", {
+        status: "closed",
+        pinId: "capin_other",
+        reportId: "carep_other",
+        createdBy: "other@parkhill.com",
+        createdAt: "2026-07-20T00:00:00.000Z",
+        clientUpdatedAt: "2026-07-15T00:00:00.000Z",
+        ccr: { id: "forged" },
+      }),
+    );
+    await repo.actionItems.upsert(actionItem("capin_1", { status: "open", clientUpdatedAt: "2026-07-14T20:00:00.000Z" }));
+    const [item] = await repo.actionItems.list(PROJECT);
+    expect(item).toMatchObject({
+      status: "closed",
+      pinId: "capin_1",
+      reportId: "carep_1",
+      createdBy: "engineer@parkhill.com",
+      createdAt: "2026-07-14T14:30:00.000Z",
+      ccr: { id: "ccr-1", numberDisplay: "AI-001" },
+    });
+    expect(item).not.toHaveProperty("type");
+    expect(await repo.actionItems.get(PROJECT, "caai_capin_1")).toEqual(item);
+    expect(await repo.actionItems.get(PROJECT, "caai_nope")).toBeNull();
+  });
+
+  it("action items: a device never sets the CA app link on create; update null keeps the item", async () => {
+    const repo = await withProject();
+    await repo.actionItems.upsert(actionItem("capin_2", { ccr: { id: "forged" } }));
+    expect(await repo.actionItems.get(PROJECT, "caai_capin_2")).not.toHaveProperty("ccr");
+    const kept = await repo.actionItems.update(PROJECT, "caai_capin_2", () => null);
+    expect(kept?.status).toBe("open");
+    expect(await repo.actionItems.update(PROJECT, "caai_missing", (i) => i)).toBeNull();
+    await repo.actionItems.upsert(actionItem("capin_2", { deleted: true, clientUpdatedAt: "2026-07-16T00:00:00.000Z" }));
+    expect((await repo.actionItems.list(PROJECT))[0].deleted).toBe(true);
+    expect(await repo.projects.delete(PROJECT)).toBe(true);
+    expect(await repo.actionItems.list(PROJECT)).toEqual([]);
   });
 
   it("pins: newer edit wins and creation is preserved", async () => {

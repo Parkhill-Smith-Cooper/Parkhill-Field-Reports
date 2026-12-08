@@ -7,10 +7,12 @@ import {
   CaConflictError,
   type CaRepository,
 } from "@/lib/ca/contracts";
+import { mergeActionItemEdit, withoutCcrLink } from "@/lib/ca/actionItems";
 import { formatReportNumber } from "@/lib/ca/reportContent";
 import { applyIssueMark, RevisionAlreadyExistsError } from "@/lib/ca/revisions";
 import { byRecentActivity, reportMatches } from "@/lib/ca/search";
 import type {
+  CaActionItem,
   CaDrawing,
   CaDrawingSet,
   CaPhoto,
@@ -39,6 +41,7 @@ type Db = {
   projects: Record<string, CaProject>;
   photos: Record<string, Record<string, CaPhoto>>;
   pins: Record<string, Record<string, CaPin>>;
+  actionItems: Record<string, Record<string, CaActionItem>>;
   drawings: Record<string, Record<string, CaDrawing>>;
   drawingSets: Record<string, Record<string, CaDrawingSet>>;
   specSections: Record<string, Record<string, CaSpecSection>>;
@@ -51,6 +54,7 @@ function emptyDb(): Db {
     projects: {},
     photos: {},
     pins: {},
+    actionItems: {},
     drawings: {},
     drawingSets: {},
     specSections: {},
@@ -148,6 +152,7 @@ export function createMockCaRepository(options: {
         delete db.projects[projectNumber];
         delete db.photos[projectNumber];
         delete db.pins[projectNumber];
+        delete db.actionItems[projectNumber];
         delete db.drawings[projectNumber];
         delete db.drawingSets[projectNumber];
         delete db.specSections[projectNumber];
@@ -217,6 +222,38 @@ export function createMockCaRepository(options: {
           : clone(pin);
         persist();
         return clone(table[pin.id]);
+      },
+    },
+
+    actionItems: {
+      async list(projectNumber) {
+        return Object.values(db.actionItems[projectNumber] ?? {})
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+          .map(clone);
+      },
+      async get(projectNumber, itemId) {
+        const item = db.actionItems[projectNumber]?.[itemId];
+        return item ? clone(item) : null;
+      },
+      async upsert(item) {
+        const table = bucket(db.actionItems, item.projectNumber);
+        const existing = table[item.id];
+        if (existing && !newer(item.clientUpdatedAt, existing.clientUpdatedAt)) {
+          return clone(existing);
+        }
+        table[item.id] = existing ? mergeActionItemEdit(existing, clone(item)) : withoutCcrLink(clone(item));
+        persist();
+        return clone(table[item.id]);
+      },
+      async update(projectNumber, itemId, change) {
+        const table = db.actionItems[projectNumber];
+        const existing = table?.[itemId];
+        if (!existing) return null;
+        const next = change(clone(existing));
+        if (!next) return clone(existing);
+        table[itemId] = clone({ ...next, id: existing.id, projectNumber: existing.projectNumber });
+        persist();
+        return clone(table[itemId]);
       },
     },
 

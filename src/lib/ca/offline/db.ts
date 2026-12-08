@@ -2,7 +2,17 @@
 
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 
-import type { CaDiscipline, CaDrawing, CaDrawingSet, CaPin, CaProject, CaReportContent, CaSpecSection } from "@/types/ca";
+import type {
+  CaActionItem,
+  CaDiscipline,
+  CaDrawing,
+  CaDrawingSet,
+  CaPin,
+  CaProject,
+  CaReportContent,
+  CaSpecSection,
+  CaTeamMember,
+} from "@/types/ca";
 
 /**
  * The on-device store for CA Field Reports (IndexedDB).
@@ -20,6 +30,9 @@ import type { CaDiscipline, CaDrawing, CaDrawingSet, CaPin, CaProject, CaReportC
  *               Also floor plans added on the device offline, queued as
  *               `drawing` until uploaded (empty `filePath` until then).
  * - `drafts`    report drafts, queued for sync like photos and pins.
+ * - `actionItems` observations flagged for follow-up, queued like pins.
+ * - `actionItemTeams` each project's CA app team (who can be assigned),
+ *               so assigning works with no signal. A read cache, never queued.
  * - `drawingSetIndex` the project's drawing sets (records only, no PDF),
  *               so reports start on the current set and list its sheets
  *               with no signal. A read cache, never queued.
@@ -59,6 +72,15 @@ export type LocalPin = Omit<CaPin, "createdBy"> & {
   syncState: SyncState;
   lastError?: string;
 };
+
+/** An action item as kept on the device (the server adds `createdBy`). */
+export type LocalActionItem = Omit<CaActionItem, "createdBy" | "updatedBy"> & {
+  syncState: SyncState;
+  lastError?: string;
+};
+
+/** A project's CA app team, cached for assigning offline. */
+export type CachedTeam = { projectNumber: string; team: CaTeamMember[]; cachedAt: string };
 
 /**
  * A drawing record plus its sheet image, so a floor plan opens with no
@@ -111,7 +133,7 @@ export type LocalDraft = {
 };
 
 /** `drawing`: a floor plan added on the device with no signal (drawingStore.ts). */
-export type OutboxKind = "photo" | "pin" | "draft" | "drawing";
+export type OutboxKind = "photo" | "pin" | "draft" | "drawing" | "actionItem";
 
 export type OutboxEntry = {
   key: string;
@@ -135,6 +157,8 @@ interface CaDbSchema extends DBSchema {
   drafts: { key: string; value: LocalDraft; indexes: { byProject: string } };
   drawingSetIndex: { key: string; value: CachedDrawingSet; indexes: { byProject: string } };
   specSections: { key: string; value: CachedSpecSection; indexes: { byProject: string } };
+  actionItems: { key: string; value: LocalActionItem; indexes: { byProject: string } };
+  actionItemTeams: { key: string; value: CachedTeam };
   outbox: { key: string; value: OutboxEntry };
 }
 
@@ -150,8 +174,9 @@ export const CA_DB_NAME = "parkhill-ca-field-reports";
  * - 3: removes `sheetSets` where a version-2 database created it.
  * - 4: adds `drawingSetIndex` (synced drawing sets, records only).
  * - 5: adds `specSections` (specification sections, and the PDFs opened here).
+ * - 6: adds `actionItems` and `actionItemTeams`.
  */
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 const RETIRED_STORES = ["sheetSets"];
 
 let dbPromise: Promise<CaDb> | null = null;
@@ -172,6 +197,10 @@ export function openCaDb(): Promise<CaDb> {
       }
       if (oldVersion < 5) {
         db.createObjectStore("specSections", { keyPath: "id" }).createIndex("byProject", "projectNumber");
+      }
+      if (oldVersion < 6) {
+        db.createObjectStore("actionItems", { keyPath: "id" }).createIndex("byProject", "projectNumber");
+        db.createObjectStore("actionItemTeams", { keyPath: "projectNumber" });
       }
       // Untyped: retired stores are no longer part of the schema.
       const raw = db as unknown as IDBDatabase;

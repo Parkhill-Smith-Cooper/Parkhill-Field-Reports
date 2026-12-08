@@ -152,6 +152,7 @@ describe("floor plans added offline", () => {
     const transport: SyncTransport = {
       putPhoto: async (_p, id) => (arrivals.push(`photo:${id}`), {}),
       putReport: async () => ({}),
+      putActionItem: async () => ({}),
       async putPin(_p, id, body) {
         // Like the route: a pin on a drawing the server does not have is refused.
         if (body.drawingId && !drawings.has(body.drawingId)) throw Object.assign(new Error("drawing not found"), { status: 404 });

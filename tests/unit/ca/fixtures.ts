@@ -1,5 +1,5 @@
 import { emptyReportContent } from "@/lib/ca/reportContent";
-import type { CaPhoto, CaPin, CaReport } from "@/types/ca";
+import type { CaActionItem, CaPhoto, CaPin, CaReport } from "@/types/ca";
 
 export const PROJECT = "MOCK-45371.25.01";
 
@@ -27,6 +27,22 @@ export function pin(id: string, overrides: Partial<CaPin> = {}): CaPin {
     y: 0.5,
     label: "",
     note: "",
+    createdAt: "2026-07-14T14:30:00.000Z",
+    createdBy: "engineer@parkhill.com",
+    clientUpdatedAt: "2026-07-14T14:30:00.000Z",
+    ...overrides,
+  };
+}
+
+export function actionItem(pinId: string, overrides: Partial<CaActionItem> = {}): CaActionItem {
+  return {
+    id: `caai_${pinId}`,
+    projectNumber: PROJECT,
+    pinId,
+    reportId: "carep_1",
+    status: "open",
+    assignees: [],
+    dueDate: "",
     createdAt: "2026-07-14T14:30:00.000Z",
     createdBy: "engineer@parkhill.com",
     clientUpdatedAt: "2026-07-14T14:30:00.000Z",

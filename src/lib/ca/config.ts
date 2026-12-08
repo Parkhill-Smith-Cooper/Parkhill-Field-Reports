@@ -15,6 +15,7 @@ import "server-only";
  * | `CA_PROJECT_SOURCE` | `mock` · `vantagepoint` · `ca-app` · `none` | `mock` in mock mode, else `ca-app` |
  * | `CA_PROJECT_FALLBACK_SOURCE` | `vantagepoint` · `mock` · `none` | `none` in mock mode, else `vantagepoint` |
  * | `CA_DRAWING_SOURCE` | `mock` · `ca-app` · `none`    | `mock` in mock mode, else `ca-app`       |
+ * | `CA_ACTION_ITEM_SINK` | `mock` · `ca-app` · `none`  | `mock` in mock mode, else `ca-app`       |
  * | `CA_SHEET_NAMING`   | `openai` · `mock` · `none`    | `openai` when `OPENAI_API_KEY` is set, else `none` |
  * | `CA_WEATHER_SOURCE` | `nws` · `mock` · `none`       | `nws`                                    |
  *
@@ -28,6 +29,7 @@ export type CaDataMode = "mock" | "azure";
 export type CaProjectSourceMode = "mock" | "vantagepoint" | "ca-app" | "none";
 export type CaProjectFallbackMode = "vantagepoint" | "mock" | "none";
 export type CaDrawingSourceMode = "mock" | "ca-app" | "none";
+export type CaActionItemSinkMode = "mock" | "ca-app" | "none";
 export type CaSheetNamingMode = "openai" | "mock" | "none";
 export type CaWeatherSourceMode = "nws" | "mock" | "none";
 
@@ -102,6 +104,19 @@ export const caConfig = {
   },
 
   /**
+   * Where action items on CA-app-linked projects are mirrored: the CA
+   * application's Action Items module, a MOCK stand-in (memory only), or
+   * nowhere (action items stay in Field Reports).
+   */
+  get actionItemSink(): CaActionItemSinkMode {
+    return readEnum<CaActionItemSinkMode>(
+      "CA_ACTION_ITEM_SINK",
+      ["mock", "ca-app", "none"],
+      () => (this.dataMode === "mock" ? "mock" : "ca-app"),
+    );
+  },
+
+  /**
    * How drawing-set sheets are named: by OpenAI from their title blocks, by a
    * deterministic MOCK reader (tests; nothing leaves the server), or not at
    * all (engineers name sheets by hand).
@@ -153,6 +168,8 @@ export const caConfig = {
    * an app-only Entra token for this app's API, carrying the
    * `FieldReports.DrawingSync` app role. All three are needed; when any is
    * blank the endpoint answers 503 and drawing sets still sync on access.
+   * The action-item push (`POST /api/ca/integrations/ccr/action-items`) uses
+   * the same three, with the `FieldReports.ActionItemSync` role.
    *
    * - `CA_SYNC_TENANT_ID`: the Entra tenant (issuer and signing keys).
    * - `CA_SYNC_API_AUDIENCE`: the token audience, i.e. this app's

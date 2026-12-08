@@ -6,6 +6,9 @@ import { LuChevronDown, LuMapPin } from "react-icons/lu";
 
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import { NO_PIN_GROUP, type CaPhotoGroup } from "@/lib/ca/photoGroups";
+import type { CaActionItemStatus } from "@/types/ca";
+
+import { CaActionItemStatusBadge, CaActionItemSwitch } from "./actionItems/CaActionItemParts";
 
 import { CaPhotoGrid } from "./CaPhotoGrid";
 
@@ -14,6 +17,9 @@ import { CaPhotoGrid } from "./CaPhotoGrid";
  * then pin number), with photos that have no pin last. Each group's header
  * opens its pin, or, while selecting photos for a report, selects the whole
  * group.
+ *
+ * With `actionItems`, each pin's header also has an "Action item" switch
+ * and the item's status.
  *
  * Groups collapse and expand from their title. Which ones are collapsed is
  * remembered on this device, per project (a convenience only).
@@ -25,6 +31,7 @@ export function CaPhotoGroups({
   onOpen,
   onOpenPin,
   onSelectGroup,
+  actionItems,
 }: {
   projectNumber: string;
   groups: CaPhotoGroup<CaPhotoView>[];
@@ -34,6 +41,13 @@ export function CaPhotoGroups({
   onOpenPin: (pinId: string) => void;
   /** Selection mode: select (true) or clear (false) these photos. */
   onSelectGroup: (photoIds: string[], on: boolean) => void;
+  /** Action items: the pin's item status (undefined when not flagged) and its switch. */
+  actionItems?: {
+    statusOf: (pinId: string) => CaActionItemStatus | undefined;
+    /** Undefined when the pin cannot be flagged here (e.g. it belongs to no report). */
+    onToggle: (pinId: string, on: boolean) => void;
+    canFlag?: (pinId: string) => boolean;
+  };
 }) {
   const storageKey = `ca:collapsed-photo-groups:${projectNumber}`;
   const [collapsed, setCollapsed] = useState<Set<string>>(() => readCollapsed(storageKey));
@@ -62,7 +76,16 @@ export function CaPhotoGroups({
         const panelId = `ca-photo-group-${group.key}`;
         return (
           <Stack key={group.key} gap="2" as="section" aria-label={group.title} data-testid="ca-photo-group">
-            <HStack justify="space-between" align="flex-end" gap="3" borderBottomWidth="1px" borderColor="line" pb="2">
+            <HStack
+              justify="space-between"
+              align="flex-end"
+              gap="3"
+              borderBottomWidth="1px"
+              borderColor="line"
+              pb="2"
+              // With the action-item controls, a phone puts them on their own line.
+              flexWrap={actionItems ? { base: "wrap", md: "nowrap" } : undefined}
+            >
               <Box
                 as="button"
                 display="flex"
@@ -71,6 +94,7 @@ export function CaPhotoGroups({
                 textAlign="left"
                 minW="0"
                 flex="1"
+                flexBasis={actionItems ? { base: "100%", md: "0" } : undefined}
                 minH="44px"
                 justifyContent="center"
                 cursor="pointer"
@@ -116,9 +140,28 @@ export function CaPhotoGroups({
                 </Button>
               ) : (
                 pinned && (
-                  <Button size="sm" variant="ghost" flexShrink={0} onClick={() => onOpenPin(group.key)}>
-                    Open pin
-                  </Button>
+                  <HStack gap="3" flexShrink={0} ml="auto">
+                    {actionItems && (actionItems.canFlag?.(group.key) ?? true) && (
+                      <HStack gap="2" data-testid="ca-photo-group-action-item">
+                        {actionItems.statusOf(group.key) && (
+                          <CaActionItemStatusBadge
+                            status={actionItems.statusOf(group.key)!}
+                            testId="ca-photo-group-action-item-status"
+                          />
+                        )}
+                        <CaActionItemSwitch
+                          size="sm"
+                          checked={actionItems.statusOf(group.key) !== undefined}
+                          label={`Action item: ${group.title}`}
+                          testId="ca-photo-group-action-item-switch"
+                          onChange={(on) => actionItems.onToggle(group.key, on)}
+                        />
+                      </HStack>
+                    )}
+                    <Button size="sm" variant="ghost" onClick={() => onOpenPin(group.key)}>
+                      Open pin
+                    </Button>
+                  </HStack>
                 )
               )}
             </HStack>

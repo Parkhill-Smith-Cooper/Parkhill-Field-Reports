@@ -28,8 +28,8 @@ reference; this is the short list of things that are easy to get wrong.
     the root description;
   - `next.config.ts` (`Cache-Control: no-cache` on `/sw.js` only);
   - `proxy.ts` (matcher excludes `sw.js`, the manifest and its icons;
-    `/api/ca/integrations/ccr/drawing-sets` is public and checks ccr's
-    app-only token itself);
+    `/api/ca/integrations/ccr/drawing-sets`, `/specifications` and
+    `/action-items` are public and check ccr's app-only token themselves);
   - `apiClient.ts` (`apiPutForm`, `apiGetBlob`);
   - `lib/azure/cosmos.ts` (`databaseContainer`).
 - **Never commit `.env*`**, and never print secrets. New settings get blank
@@ -56,6 +56,11 @@ reference; this is the short list of things that are easy to get wrong.
   syncs first (`KIND_ORDER`): the pin route refuses a pin on an unknown
   drawing. Until uploaded the record has an empty `filePath`; drawing-cache
   refreshes never delete a drawing that is still queued.
+- **Action items** are a pin's follow-up (`caai_{pinId}`, one per pin),
+  offline-first like pins (outbox kind `actionItem`, after `pin`). Only items
+  Field Reports created are listed; on a linked project they are mirrored to
+  ccr's Action Items module both ways (`src/lib/ca/actionItemSync.ts`). The
+  `ccr` link is written by the server only.
 - **Start Tracking is a placeholder.** Don't add location tracking without a
   decision. See `docs/ca-positioning-research.md`.
 

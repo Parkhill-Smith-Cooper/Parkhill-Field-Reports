@@ -134,6 +134,10 @@ export async function dropPinAt(page: Page, fx: number, fy: number) {
 /** The project's reports page (the project home, grouped by discipline). */
 export const caReportsPath = (projectNumber: string) => `/field-reports/${encodeURIComponent(projectNumber)}/reports`;
 
+/** A project page by tab ("reports", "specs", "actions"). */
+export const caProjectPathForTest = (projectNumber: string, tab: "reports" | "specs" | "actions") =>
+  `/field-reports/${encodeURIComponent(projectNumber)}/${tab}`;
+
 /**
  * Opens the project, starts a report under `discipline` and returns its id.
  * The report opens on its Capture step. With `offlineReady`, waits until the

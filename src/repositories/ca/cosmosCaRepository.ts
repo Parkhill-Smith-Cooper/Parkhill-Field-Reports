@@ -1,11 +1,13 @@
 import "server-only";
 
 import { CaConflictError, type CaRepository } from "@/lib/ca/contracts";
+import { mergeActionItemEdit, withoutCcrLink } from "@/lib/ca/actionItems";
 import { formatReportNumber } from "@/lib/ca/reportContent";
 import { applyIssueMark, RevisionAlreadyExistsError } from "@/lib/ca/revisions";
 import { byRecentActivity, reportMatches } from "@/lib/ca/search";
 import { bySectionRevision } from "@/lib/ca/specSections";
 import type {
+  CaActionItem,
   CaDrawing,
   CaDrawingSet,
   CaPhoto,
@@ -30,7 +32,7 @@ import type {
  * | Container   | Documents (`type`)                                        |
  * | ----------- | --------------------------------------------------------- |
  * | caProjects  | project (id = projectNumber)                              |
- * | caCapture   | photo, pin (id = device-generated id)                     |
+ * | caCapture   | photo, pin, actionItem (id = device-generated id)         |
  * | caDrawings  | drawing, drawingSet, specSection                          |
  * | caReports   | report, revision (id = `{reportId}_r{n}`), counter        |
  *
@@ -321,6 +323,29 @@ export function createCosmosCaRepository(containers: CaCosmosContainers): CaRepo
             ? { drawingId: existing.drawingId, x: existing.x, y: existing.y }
             : {}),
         }));
+      },
+    },
+
+    actionItems: {
+      async list(projectNumber) {
+        return (await listByType<CaActionItem>(capture, projectNumber, "actionItem")).sort((a, b) =>
+          a.createdAt.localeCompare(b.createdAt),
+        );
+      },
+      async get(projectNumber, itemId) {
+        const doc = await read<Typed<CaActionItem>>(capture, itemId, projectNumber);
+        return doc && doc.type === "actionItem" ? clean<CaActionItem>(doc) : null;
+      },
+      upsert(item) {
+        return upsertNewerWins<CaActionItem>(capture, "actionItem", withoutCcrLink(item), mergeActionItemEdit);
+      },
+      async update(projectNumber, itemId, change) {
+        const doc = await read<Typed<CaActionItem>>(capture, itemId, projectNumber);
+        if (!doc || doc.type !== "actionItem") return null;
+        return update<CaActionItem>(capture, itemId, projectNumber, (current) => {
+          const next = change(current);
+          return next ? { ...next, id: current.id, projectNumber: current.projectNumber } : null;
+        });
       },
     },
 

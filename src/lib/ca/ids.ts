@@ -26,3 +26,9 @@ export const newCaReportId = () => prefixedId("carep");
 export const newCaItemId = () => prefixedId("caitem");
 export const newCaDrawingId = () => prefixedId("cadwg");
 export const newCaSheetSetId = () => prefixedId("caset");
+
+/**
+ * An action item's id, derived from its pin's: a pin has at most one action
+ * item, even when it is flagged on two devices before either syncs.
+ */
+export const actionItemIdForPin = (pinId: string) => `caai_${pinId}`.slice(0, 64);

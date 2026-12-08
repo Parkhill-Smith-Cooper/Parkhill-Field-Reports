@@ -10,7 +10,7 @@ import {
   MAX_SHEET_NUMBER,
 } from "@/lib/ca/sheetIndex";
 import { MAX_ZOOM, MIN_ZOOM } from "@/lib/ca/reportLocations";
-import { CA_ITEM_STATUSES, CA_MAX_REPORT_SHEETS, type CaReportContent } from "@/types/ca";
+import { CA_ACTION_ITEM_STATUSES, CA_ITEM_STATUSES, CA_MAX_REPORT_SHEETS, type CaReportContent } from "@/types/ca";
 
 /**
  * Edge validation for CA request bodies. Each validator returns `null` when
@@ -106,6 +106,33 @@ export function validatePin(body: unknown): string | null {
   return null;
 }
 
+export const MAX_ACTION_ITEM_ASSIGNEES = 20;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isAssigneeEmail(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 254 && EMAIL.test(value.trim());
+}
+
+/** A device's action item (`PUT .../action-items/{id}`). The CA app link is never accepted. */
+export function validateActionItem(body: unknown): string | null {
+  if (!isObj(body)) return "Action item must be an object.";
+  if (!isValidGeneratedId(body.pinId)) return "Invalid pin id.";
+  if (!isValidGeneratedId(body.reportId)) return "Invalid report id.";
+  if (!(CA_ACTION_ITEM_STATUSES as readonly unknown[]).includes(body.status)) return "Invalid action item status.";
+  if (!Array.isArray(body.assignees) || body.assignees.length > MAX_ACTION_ITEM_ASSIGNEES) {
+    return `An action item can have at most ${MAX_ACTION_ITEM_ASSIGNEES} assignees.`;
+  }
+  if (!body.assignees.every(isAssigneeEmail)) return "Assignees must be email addresses.";
+  if (body.dueDate !== "" && !(typeof body.dueDate === "string" && ISO_DATE.test(body.dueDate))) {
+    return "Due date must be a date (yyyy-mm-dd) or empty.";
+  }
+  if (!isIsoDateTime(body.createdAt) || !isIsoDateTime(body.clientUpdatedAt)) {
+    return "Invalid action item timestamps.";
+  }
+  if (body.deleted !== undefined && !isBool(body.deleted)) return "Invalid action item state.";
+  return null;
+}
+
 /** Sheet image types the server stores. PDFs and SVGs are rendered on the device first. */
 export const CA_DRAWING_IMAGE_TYPES = {
   "image/png": "png",
@@ -185,6 +212,15 @@ export function validateDrawingSyncPush(body: unknown): string | null {
     return "Invalid version id.";
   }
   if (!["published", "updated", "removed"].includes(body.event as string)) return "Invalid event.";
+  return null;
+}
+
+/** Body of the CA app's action-item push: `{ projectNumber, fieldReportsId, event }`. */
+export function validateActionItemPush(body: unknown): string | null {
+  if (!isObj(body)) return "Request body must be an object.";
+  if (!isValidProjectNumber(body.projectNumber)) return "Invalid project number.";
+  if (!isValidGeneratedId(body.fieldReportsId)) return "Invalid action item id.";
+  if (!["updated", "deleted"].includes(body.event as string)) return "Invalid event.";
   return null;
 }
 

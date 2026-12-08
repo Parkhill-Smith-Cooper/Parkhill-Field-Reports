@@ -73,6 +73,8 @@ export default defineConfig({
       CA_SHEET_NAMING: "mock",
       // Weather is a fixed MOCK reading: never api.weather.gov.
       CA_WEATHER_SOURCE: "mock",
+      // Action items are mirrored to a MOCK CA app: never to parkhill-ccr.
+      CA_ACTION_ITEM_SINK: "mock",
       CA_MOCK_DATA_DIR: ".ca-dev-data/e2e",
       APP_BASE_URL: BASE_URL,
     },

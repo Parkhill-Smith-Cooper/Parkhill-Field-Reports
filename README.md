@@ -343,6 +343,9 @@ secrets). The full table is in
   Drawing offers drawing sets from: `ca-app` is the current set in ccr's
   Document Control, through the same app-only token. Uploading a set by hand
   always works.
+- `CA_ACTION_ITEM_SINK` (default `ca-app` in azure mode, `mock` in mock mode)
+  chooses where action items on projects linked to the CA app are mirrored:
+  ccr's Action Items module, both ways (docs §5), or `none`.
 - `CA_WEATHER_SOURCE` (default `nws`, also in mock mode: weather is public,
   not project data) chooses where report weather comes from; tests use `mock`.
 
@@ -362,6 +365,7 @@ The browser tests cover:
 - rapid capture;
 - drawings (import, PDF page choice);
 - pins, including offline pins;
+- action items: flagged from the pin sheet or a photo group, tracked and closed on the Action Items tab;
 - Site Route;
 - reports grouped by discipline, drafts with their author, report steps;
 - New Project fallback and greyed-out existing projects;
@@ -643,9 +647,10 @@ Three conventions worth preserving:
 - **Access control lives only in `src/proxy.ts`.** Routes are protected unless
   explicitly listed as public there. That is the only arrangement that stays
   correct when someone adds a route later and forgets to think about auth — so
-  resist adding per-page checks alongside it. The one public API path,
-  `/api/ca/integrations/ccr/drawing-sets`, is a service-to-service call from
-  the CA application and verifies its own Entra app-only token.
+  resist adding per-page checks alongside it. The public API paths under
+  `/api/ca/integrations/ccr/` (`drawing-sets`, `specifications`,
+  `action-items`) are service-to-service calls from the CA application and
+  verify its Entra app-only token themselves.
 
 - **Components never call `fetch`.** Every network call goes through
   `src/services`, so error handling is uniform and the API surface is visible

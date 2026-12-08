@@ -18,7 +18,9 @@
  * See docs/ca-integration-contracts.md for the full contract notes.
  */
 
+import type { CcrActionItemPut, CcrActionItemState } from "@/lib/ca/ccrActionItems";
 import type {
+  CaActionItem,
   CaDrawing,
   CaDrawingSet,
   CaSetSheet,
@@ -30,6 +32,7 @@ import type {
   CaReportRevision,
   CaSourceProject,
   CaSpecSection,
+  CaTeamMember,
   NewCaProjectInput,
 } from "@/types/ca";
 
@@ -64,6 +67,28 @@ export interface CaPinStore {
   list(projectNumber: string): Promise<CaPin[]>;
   /** Idempotent on `pin.id`; the newer `clientUpdatedAt` wins. */
   upsert(pin: CaPin): Promise<CaPin>;
+}
+
+export interface CaActionItemStore {
+  /** Every action item of the project, deleted ones included (so devices learn of deletions). */
+  list(projectNumber: string): Promise<CaActionItem[]>;
+  get(projectNumber: string, itemId: string): Promise<CaActionItem | null>;
+  /**
+   * A device's edit. Idempotent on `item.id`; the newer `clientUpdatedAt`
+   * wins. `createdAt`, `createdBy`, `pinId` and `reportId` are fixed by the
+   * first write, and the stored `ccr` link is always kept (only the server
+   * writes it, through `update`).
+   */
+  upsert(item: CaActionItem): Promise<CaActionItem>;
+  /**
+   * Replaces the item with `change(current)`, atomically. Null return keeps
+   * it. Null if absent. Used for the CA app link and changes made there.
+   */
+  update(
+    projectNumber: string,
+    itemId: string,
+    change: (item: CaActionItem) => CaActionItem | null,
+  ): Promise<CaActionItem | null>;
 }
 
 export interface CaDrawingStore {
@@ -182,10 +207,37 @@ export interface CaRepository {
   projects: CaProjectStore;
   photos: CaPhotoStore;
   pins: CaPinStore;
+  actionItems: CaActionItemStore;
   drawings: CaDrawingStore;
   drawingSets: CaDrawingSetStore;
   specSections: CaSpecSectionStore;
   reports: CaReportStore;
+}
+
+// ---------------------------------------------------------------------------
+// The CA application's Action Items module
+// ---------------------------------------------------------------------------
+
+export type CaActionItemSaveResult =
+  | { ok: true; state: CcrActionItemState }
+  /** The CA app refused the change and kept `state`. */
+  | { ok: false; message: string; state: CcrActionItemState };
+
+/**
+ * Where action items raised on CA-app-linked projects are mirrored (the CA
+ * application, or a mock). Only items Field Reports created, found by their
+ * Field Reports id. Failures to reach it throw; a refusal is a result.
+ */
+export interface CaActionItemSink {
+  readonly kind: "mock" | "ca-app";
+  /** Creates the item, or updates it if it exists. */
+  save(projectNumber: string, fieldReportsId: string, item: CcrActionItemPut): Promise<CaActionItemSaveResult>;
+  /** The item as the CA app holds it; null if it is not there. */
+  get(projectNumber: string, fieldReportsId: string): Promise<CcrActionItemState | null>;
+  /** Removes it; nothing happens if it is not there. */
+  remove(projectNumber: string, fieldReportsId: string, actor: CcrActionItemPut["actor"]): Promise<void>;
+  /** The people who can be assigned on the project. */
+  team(projectNumber: string): Promise<CaTeamMember[]>;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ActionItemBody } from "@/services/ca/actionItemService";
 import type { DrawingMeta } from "@/services/ca/drawingService";
 import type { PhotoMeta } from "@/services/ca/photoService";
 import type { PinBody } from "@/services/ca/pinService";
@@ -29,6 +30,7 @@ import { emitCaLocalChange } from "./events";
 export type SyncTransport = {
   putPhoto(projectNumber: string, photoId: string, meta: PhotoMeta, file?: Blob): Promise<unknown>;
   putPin(projectNumber: string, pinId: string, body: PinBody): Promise<unknown>;
+  putActionItem(projectNumber: string, itemId: string, body: ActionItemBody): Promise<unknown>;
   putReport(projectNumber: string, reportId: string, body: ReportPutBody): Promise<unknown>;
   /** Uploads a floor plan added offline; resolves with the server's record. */
   putDrawing(projectNumber: string, drawingId: string, meta: DrawingMeta, sheet: Blob): Promise<unknown>;
@@ -54,9 +56,10 @@ export type SyncSnapshot = {
 
 /**
  * Floor plans first (a pin on a drawing the server does not have is refused),
- * then pins (a photo is filed under its pin), then photos, then drafts.
+ * then pins (a photo is filed under its pin, an action item belongs to its
+ * pin), then action items, photos and drafts.
  */
-const KIND_ORDER: Record<OutboxEntry["kind"], number> = { drawing: 0, pin: 1, photo: 2, draft: 3 };
+const KIND_ORDER: Record<OutboxEntry["kind"], number> = { drawing: 0, pin: 1, actionItem: 2, photo: 3, draft: 4 };
 
 const BASE_BACKOFF_MS = 5_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
@@ -207,6 +210,31 @@ export function createSyncEngine(deps: {
     if (!changed) await db.delete("outbox", entry.key);
   }
 
+  async function processActionItem(entry: OutboxEntry): Promise<void> {
+    const db = await openCaDb();
+    const item = await db.get("actionItems", entry.entityId);
+    if (!item) {
+      await db.delete("outbox", entry.key);
+      return;
+    }
+    await deps.transport.putActionItem(item.projectNumber, item.id, {
+      pinId: item.pinId,
+      reportId: item.reportId,
+      status: item.status,
+      assignees: item.assignees,
+      dueDate: item.dueDate,
+      createdAt: item.createdAt,
+      clientUpdatedAt: item.clientUpdatedAt,
+      ...(item.deleted ? { deleted: true } : {}),
+    });
+    const latest = await db.get("actionItems", item.id);
+    const changed = latest && latest.clientUpdatedAt !== item.clientUpdatedAt;
+    if (latest) {
+      await db.put("actionItems", { ...latest, syncState: changed ? "pending" : "synced", lastError: undefined });
+    }
+    if (!changed) await db.delete("outbox", entry.key);
+  }
+
   async function processDraft(entry: OutboxEntry): Promise<void> {
     const db = await openCaDb();
     const draft = await db.get("drafts", entry.entityId);
@@ -264,6 +292,9 @@ export function createSyncEngine(deps: {
     } else if (entry.kind === "pin") {
       const pin = await db.get("pins", entry.entityId);
       if (pin) await db.put("pins", { ...pin, syncState: "error", lastError: message });
+    } else if (entry.kind === "actionItem") {
+      const item = await db.get("actionItems", entry.entityId);
+      if (item) await db.put("actionItems", { ...item, syncState: "error", lastError: message });
     } else if (entry.kind === "draft") {
       const draft = await db.get("drafts", entry.entityId);
       if (draft) await db.put("drafts", { ...draft, syncState: "error", lastError: message });
@@ -296,6 +327,7 @@ export function createSyncEngine(deps: {
           if (entry.kind === "photo") await processPhoto(entry);
           else if (entry.kind === "drawing") await processDrawing(entry);
           else if (entry.kind === "pin") await processPin(entry);
+          else if (entry.kind === "actionItem") await processActionItem(entry);
           else await processDraft(entry);
         } catch (error) {
           failures += 1;

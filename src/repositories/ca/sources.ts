@@ -3,6 +3,7 @@ import "server-only";
 import {
   CaNotConfiguredError,
   isCaError,
+  type CaActionItemSink,
   type CaDrawingSource,
   type CaProjectSource,
   type CaSourceDrawing,
@@ -12,11 +13,18 @@ import {
 import { azureCredential } from "@/lib/azure/credential";
 import { ccrPaths, mapCcrDrawings } from "@/lib/ca/ccrDrawings";
 import { ccrSpecPaths, mapCcrSpecSections } from "@/lib/ca/ccrSpecs";
+import {
+  ccrActionItemPaths,
+  mapCcrActionItem,
+  mapCcrTeam,
+  type CcrActionItemState,
+} from "@/lib/ca/ccrActionItems";
 import { archProjectNumberFromWbs, mapCcrProjects } from "@/lib/ca/ccrProjects";
+import { statusFromCcr } from "@/lib/ca/actionItems";
 import { caConfig } from "@/lib/ca/config";
 import { mockDrawingSetPdf } from "@/lib/ca/mockDrawingSetPdf";
 import { listVantagePointProjects } from "@/repositories/vantagepointRepository";
-import type { CaSourceProject } from "@/types/ca";
+import type { CaSourceProject, CaTeamMember } from "@/types/ca";
 
 /**
  * Upstream sources for CA projects and drawing sets.
@@ -97,6 +105,18 @@ const UNAVAILABLE = "The CA application could not be reached.";
  * stream for as long as it takes.
  */
 async function ccrGet(path: string, accept: string): Promise<Response> {
+  return ccrRequest(path, { method: "GET", accept });
+}
+
+/**
+ * A request to the CA application with the app-only token, as `ccrGet`.
+ * Writes are accepted by ccr only on its action-item service routes, for the
+ * `FieldReports.ActionItems` app role.
+ */
+async function ccrRequest(
+  path: string,
+  options: { method: "GET" | "PUT" | "DELETE"; accept: string; json?: unknown },
+): Promise<Response> {
   let url: string;
   let scope: string;
   try {
@@ -111,7 +131,13 @@ async function ccrGet(path: string, accept: string): Promise<Response> {
   const timer = setTimeout(() => controller.abort(new Error("The CA application did not answer in time.")), CA_APP_TIMEOUT_MS);
   try {
     return await fetch(url, {
-      headers: { Authorization: `Bearer ${token.token}`, Accept: accept },
+      method: options.method,
+      headers: {
+        Authorization: `Bearer ${token.token}`,
+        Accept: options.accept,
+        ...(options.json !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(options.json !== undefined ? { body: JSON.stringify(options.json) } : {}),
       cache: "no-store",
       signal: controller.signal,
     });
@@ -412,3 +438,126 @@ ${roomSvg}
 <text x="980" y="690" font-family="Arial" font-size="18" text-anchor="end" fill="#c8102e">MOCK DRAWING — ${sheet.sheetNumber ?? ""} ${sheet.title}</text>
 </svg>`;
 }
+
+// ---------------------------------------------------------------------------
+// Action items
+// ---------------------------------------------------------------------------
+
+/** MOCK team, offered on every linked project. Not real people. */
+const MOCK_TEAM: CaTeamMember[] = [
+  { name: "Sample Architect", email: "architect@example.com" },
+  { name: "Sample Contractor", email: "contractor@example.com" },
+  { name: "Sample Engineer", email: "engineer@example.com" },
+];
+
+type MockCcrItem = CcrActionItemState & { title: string; comments: string };
+
+declare global {
+  var __caMockCcrActionItems: Map<string, MockCcrItem> | undefined;
+}
+
+const mockItems = () => (globalThis.__caMockCcrActionItems ??= new Map());
+
+/**
+ * MOCK stand-in for the CA application's Action Items module: memory only,
+ * numbered like ccr. Nothing leaves the server.
+ */
+export const mockActionItemSink: CaActionItemSink & {
+  /** Dev and tests: change an item as if someone had in the CA app. */
+  change(projectNumber: string, fieldReportsId: string, patch: Partial<CcrActionItemState>): CcrActionItemState | null;
+} = {
+  kind: "mock",
+  async save(projectNumber, fieldReportsId, item) {
+    const key = `${projectNumber}/${fieldReportsId}`;
+    const items = mockItems();
+    const existing = items.get(key);
+    const number = existing ? null : [...items.keys()].filter((k) => k.startsWith(`${projectNumber}/`)).length + 1;
+    const state: MockCcrItem = {
+      id: existing?.id ?? `mock-ai-${number}`,
+      numberDisplay: existing?.numberDisplay ?? `AI-${String(number).padStart(3, "0")}`,
+      status: statusFromCcr(item.status),
+      assignees: [...item.assignees],
+      dueDate: item.dueDate,
+      updatedAt: new Date().toISOString(),
+      title: item.title,
+      comments: item.comments,
+    };
+    items.set(key, state);
+    return { ok: true, state: { ...state } };
+  },
+  async get(projectNumber, fieldReportsId) {
+    const item = mockItems().get(`${projectNumber}/${fieldReportsId}`);
+    return item ? { ...item } : null;
+  },
+  async remove(projectNumber, fieldReportsId) {
+    mockItems().delete(`${projectNumber}/${fieldReportsId}`);
+  },
+  async team() {
+    return MOCK_TEAM.map((m) => ({ ...m }));
+  },
+  change(projectNumber, fieldReportsId, patch) {
+    const key = `${projectNumber}/${fieldReportsId}`;
+    const item = mockItems().get(key);
+    if (!item) return null;
+    const next = { ...item, ...patch, updatedAt: new Date().toISOString() };
+    mockItems().set(key, next);
+    return { ...next };
+  },
+};
+
+/**
+ * The CA application's Action Items module, through its service routes
+ * (`src/lib/ca/ccrActionItems.ts`). A refusal (409) is a result; anything
+ * else that is not a success throws, and the item is retried later.
+ */
+export const caAppActionItemSink: CaActionItemSink = {
+  kind: "ca-app",
+  async save(projectNumber, fieldReportsId, item) {
+    const response = await ccrRequest(ccrActionItemPaths.item(projectNumber, fieldReportsId), {
+      method: "PUT",
+      accept: "application/json",
+      json: item,
+    });
+    if (response.status === 409) {
+      const body = (await response.json().catch(() => null)) as { message?: unknown; item?: unknown } | null;
+      return {
+        ok: false,
+        message: typeof body?.message === "string" ? body.message.slice(0, 300) : "The CA application refused the change.",
+        state: mapCcrActionItem(body?.item),
+      };
+    }
+    if (!response.ok) throw new Error(`CA application responded ${response.status}.`);
+    return { ok: true, state: mapCcrActionItem(await response.json()) };
+  },
+  async get(projectNumber, fieldReportsId) {
+    const response = await ccrRequest(ccrActionItemPaths.item(projectNumber, fieldReportsId), {
+      method: "GET",
+      accept: "application/json",
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`CA application responded ${response.status}.`);
+    return mapCcrActionItem(await response.json());
+  },
+  async remove(projectNumber, fieldReportsId, actor) {
+    const response = await ccrRequest(ccrActionItemPaths.item(projectNumber, fieldReportsId), {
+      method: "DELETE",
+      accept: "application/json",
+      json: { actor },
+    });
+    if (response.status === 404) return;
+    if (!response.ok) throw new Error(`CA application responded ${response.status}.`);
+  },
+  async team(projectNumber) {
+    try {
+      const response = await ccrRequest(ccrActionItemPaths.team(projectNumber), {
+        method: "GET",
+        accept: "application/json",
+      });
+      if (response.status === 404) return [];
+      if (!response.ok) throw new Error(`CA application responded ${response.status}.`);
+      return mapCcrTeam(await response.json());
+    } catch (error) {
+      unavailable("team list", error);
+    }
+  },
+};

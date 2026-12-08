@@ -44,9 +44,13 @@ export default function CaProjectLayout({ children }: { children: React.ReactNod
     fetchCaProject(projectNumber)
       .then((result) => {
         void cacheProjects([result], { opened: true });
-        // Keep the project's reports page (and every report in it) and its
-        // specifications page loadable offline.
-        keepForOffline([caProjectPath(projectNumber, "reports"), caProjectPath(projectNumber, "specs")]);
+        // Keep the project's reports page (and every report in it), its
+        // specifications page and its action items loadable offline.
+        keepForOffline([
+          caProjectPath(projectNumber, "reports"),
+          caProjectPath(projectNumber, "specs"),
+          caProjectPath(projectNumber, "actions"),
+        ]);
         if (active) setLoaded({ key: projectNumber, project: result });
       })
       .catch(async (error: unknown) => {
@@ -130,7 +134,7 @@ export default function CaProjectLayout({ children }: { children: React.ReactNod
 }
 
 /**
- * Reports | Specifications. Hidden inside a report (`?report=`), where the
+ * Reports | Specifications | Action Items. Hidden inside a report (`?report=`), where the
  * report's own steps are the navigation and printing must not show it.
  */
 function CaProjectTabs({ projectNumber }: { projectNumber: string }) {
@@ -140,6 +144,7 @@ function CaProjectTabs({ projectNumber }: { projectNumber: string }) {
   const tabs = [
     { key: "reports", label: "Reports", href: caProjectPath(projectNumber, "reports") },
     { key: "specs", label: "Specifications", href: caProjectPath(projectNumber, "specs") },
+    { key: "actions", label: "Action Items", href: caProjectPath(projectNumber, "actions") },
   ] as const;
   return (
     <HStack data-print="hide" gap="1" role="tablist" borderBottomWidth="1px">

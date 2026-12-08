@@ -192,6 +192,7 @@ describe("offline: report discipline, author and photos", () => {
     const transport: SyncTransport = {
       putPhoto: async () => ({}),
       putPin: async () => ({}),
+      putActionItem: async () => ({}),
       putDrawing: async () => ({}),
       putReport: async (_p, _id, body) => {
         puts.push(body);
@@ -227,6 +228,7 @@ describe("offline: report discipline, author and photos", () => {
         return {};
       },
       putPin: async () => ({}),
+      putActionItem: async () => ({}),
       putDrawing: async () => ({}),
       putReport: async () => ({}),
     };

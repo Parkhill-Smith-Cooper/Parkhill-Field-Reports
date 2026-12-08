@@ -3,8 +3,8 @@ import "server-only";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose";
 
 /**
- * Service-to-service calls into Field Reports (today only the CA
- * application's drawing-set push). These do not carry a user session: the
+ * Service-to-service calls into Field Reports (the CA application's
+ * drawing-set, specification and action-item pushes). These do not carry a user session: the
  * caller presents an app-only Entra token for this app's API with an
  * application role, and is only accepted from one client id.
  *
@@ -14,6 +14,8 @@ import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } 
  */
 
 export const DRAWING_SYNC_ROLE = "FieldReports.DrawingSync";
+/** The CA application telling Field Reports an action item changed there. */
+export const ACTION_ITEM_SYNC_ROLE = "FieldReports.ActionItemSync";
 
 export type ServiceAuthOptions = {
   tenantId: string;
