@@ -383,6 +383,12 @@ export type CaActionItem = {
   assignees: string[];
   /** yyyy-mm-dd, or "" for none. */
   dueDate: string;
+  /**
+   * When it was closed (ISO 8601), while it is closed. Shown as the
+   * "Corrected" date on report items. Items closed before this was recorded
+   * have none; readers fall back to `clientUpdatedAt`.
+   */
+  closedAt?: string;
   createdAt: string;
   createdBy: string;
   /** Who made the latest edit (set by the server); the CA app checks their rights. */
@@ -421,6 +427,26 @@ export type CaReportItem = {
   photos: CaItemPhoto[];
   /** The pin this item was started from, if any. Informational. */
   pinId?: string;
+  /**
+   * Photos taken at this item's pin that the engineer took out of it. Photos
+   * taken at the pin join the item on their own; these are not added back
+   * (unless the engineer adds one again).
+   */
+  excludedPhotoIds?: string[];
+  /** yyyy-mm-dd the item was corrected; shown with the "Corrected" badge. */
+  correctedOn?: string;
+  /**
+   * The pin's action item as this item last reflected it (absent: not
+   * flagged). The status follows the action item only when it changes, so a
+   * badge the engineer set by hand is kept. See `syncItemsWithActionItems`.
+   */
+  actionItem?: CaReportItemActionItem;
+};
+
+export type CaReportItemActionItem = {
+  status: CaActionItemStatus;
+  /** yyyy-mm-dd, when closed. */
+  closedOn?: string;
 };
 
 export type CaWeather = {
@@ -512,7 +538,7 @@ export type CaReportContent = {
 export const CA_MAX_REPORT_SHEETS = 500;
 
 /**
- * One "Photo Locations" section of a report: a pin, where it is on its
+ * Where a report's observation was made: a pin, where it is on its
  * floor plan, and the report's photos taken there. Derived from the draft
  * and the project's pins and drawings; frozen into a revision at issue time.
  */
@@ -601,7 +627,7 @@ export type CaReportRevision = {
   /** photoId → file path, frozen at issue time. */
   photoPaths: Record<string, string>;
   contentHash: string;
-  /** The Photo Locations pages, frozen at issue time. Absent on older revisions. */
+  /** The observations' locations (pins and floor plans), frozen at issue time. Absent on older revisions. */
   locations?: CaReportLocation[];
   /**
    * The `draftUpdatedAt` of the draft this revision froze. Lets marking tell

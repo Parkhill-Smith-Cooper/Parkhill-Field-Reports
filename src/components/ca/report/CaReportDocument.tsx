@@ -2,7 +2,8 @@
 
 import "./caReport.css";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { LuArrowDown, LuArrowLeft, LuArrowRight, LuArrowUp, LuPlus, LuTrash2, LuX } from "react-icons/lu";
 
 import { CaPhotoPicker } from "@/components/ca/CaPhotoPicker";
@@ -10,9 +11,11 @@ import { notifyError } from "@/components/ui/toaster";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import { newCaItemId } from "@/lib/ca/ids";
 import { captureFiles } from "@/lib/ca/offline/photoStore";
+import { bodyHeightPx, measureBlocks, pageBlock, paginate, PAGE_SAFETY_PX, type PageBlock } from "@/lib/ca/pagination";
 import { itemNumber } from "@/lib/ca/reportContent";
-import { formatLongDate, formatTime, move, photoRows } from "@/lib/ca/reportLayout";
-import { CA_STATUS_LABELS, hasDeficientItems, isDeficient } from "@/lib/ca/status";
+import { formatLongDate, formatTime, move, photoRows, withPhotoEdit } from "@/lib/ca/reportLayout";
+import { itemLocation, MIN_ZOOM } from "@/lib/ca/reportLocations";
+import { CA_STATUS_LABELS, hasDeficientItems, isDeficient, statusLabel } from "@/lib/ca/status";
 import {
   CA_ITEM_STATUSES,
   type CaItemPhoto,
@@ -23,7 +26,7 @@ import {
 } from "@/types/ca";
 
 import { Editable, PhotoSourceMenu } from "./editing";
-import { LocationPages } from "./locations";
+import { FloorPlanInset } from "./locations";
 import { photoDropProps } from "./photoDrag";
 import { WeatherLine } from "./weather";
 
@@ -73,18 +76,24 @@ type PickerTarget = { kind: "cover" } | { kind: "item"; itemId: string; replaceI
  *   Choose from device / Choose from project photos. On phones the page
  *   reflows to the screen width; the printed output is unchanged.
  *
+ * Pages: the report is shown as the Letter pages it prints on, each with the
+ * header band and the footer ("Page X of Y"). The page breaks are worked out
+ * from a copy laid out exactly as it prints (in a hidden frame, see
+ * `MeasureFrame`) and forced when printing, so screen and paper match. Only
+ * the phone editor, which reflows to the screen, is one continuous page.
+ *
  * Printing uses Chromium's page margin boxes for the footer and "Page X of Y",
  * as the template does; Safari and Firefox print without them.
  */
-export function CaReportDocument({
-  content,
-  photoUrl,
-  reportNumber,
-  revision,
-  dateIssued,
-  locations,
-  editing,
-}: {
+export function CaReportDocument(props: DocumentProps) {
+  return (
+    <SheetScaler editing={Boolean(props.editing)}>
+      {(compact) => <PagedReport {...props} paged={!compact} />}
+    </SheetScaler>
+  );
+}
+
+type DocumentProps = {
   content: CaReportContent;
   /** URL for a photo id, or null if it is not available. */
   photoUrl: (photoId: string) => string | null;
@@ -93,11 +102,195 @@ export function CaReportDocument({
   revision: number | null;
   /** ISO time the shown revision was issued; null for a draft. */
   dateIssued: string | null;
-  /** The Photo Locations pages and how to show their floor plans. */
+  /** Where the observations were made (each item shows its own), and how to show their floor plans. */
   locations?: { list: CaReportLocation[]; drawingUrl: (drawingId: string) => string | null };
   editing?: ReportEditing;
+};
+
+/** Where pages break, from the printed layout. */
+type Paging = {
+  /** Page number (2, 3, …) of the page each of these blocks starts. */
+  starts: Map<string, number>;
+  total: number;
+  /** Room for the body on a page, in CSS px. */
+  bodyPx: number;
+};
+
+/** Inserts a page break before a block, if a page starts there. */
+type Breaker = (blockKey: string) => React.ReactNode;
+
+const noPhoto = () => null;
+
+function PagedReport({ paged, ...props }: DocumentProps & { paged: boolean }) {
+  const [layout, setLayout] = useState<{ starts: string[]; headerPx: number } | null>(null);
+  const onMeasured = useCallback((blocks: PageBlock[], headerPx: number) => {
+    const starts = paginate(blocks, bodyHeightPx(headerPx) - PAGE_SAFETY_PX);
+    setLayout((current) =>
+      current && current.headerPx === headerPx && current.starts.join("|") === starts.join("|") ? current : { starts, headerPx },
+    );
+  }, []);
+
+  const paging: Paging | null =
+    paged && layout
+      ? {
+          starts: new Map(layout.starts.map((key, i) => [key, i + 2])),
+          total: layout.starts.length + 1,
+          bodyPx: bodyHeightPx(layout.headerPx),
+        }
+      : null;
+
+  return (
+    <>
+      <ReportSheet {...props} paging={paging} />
+      {paged && (
+        <MeasureFrame onMeasured={onMeasured}>
+          {/* As printed: no editing affordances; photos and plans are fixed-size boxes, so no images are needed. */}
+          <ReportSheet
+            {...props}
+            editing={undefined}
+            photoUrl={noPhoto}
+            locations={props.locations && { list: props.locations.list, drawingUrl: noPhoto }}
+            paging={null}
+          />
+        </MeasureFrame>
+      )}
+    </>
+  );
+}
+
+/**
+ * Lays its children out in a hidden same-origin frame carrying the app's
+ * stylesheets, at the printed page's width, and reports their blocks after
+ * every render. A frame keeps the copy out of the page itself (no duplicate
+ * text or test ids, nothing for assistive technology).
+ */
+function MeasureFrame({
+  children,
+  onMeasured,
+}: {
+  children: React.ReactNode;
+  onMeasured: (blocks: PageBlock[], headerPx: number) => void;
 }) {
+  const [doc, setDoc] = useState<Document | null>(null);
+  const [, setStylesLoaded] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+
+  function onLoad(event: React.SyntheticEvent<HTMLIFrameElement>) {
+    const frameDoc = event.currentTarget.contentDocument;
+    if (!frameDoc) return;
+    for (const node of Array.from(document.head.querySelectorAll<HTMLElement>('style, link[rel="stylesheet"]'))) {
+      const clone = node.cloneNode(true) as HTMLElement;
+      if (clone instanceof HTMLLinkElement && node instanceof HTMLLinkElement) {
+        clone.href = node.href; // absolute: the frame has no base of its own
+        clone.addEventListener("load", () => setStylesLoaded((n) => n + 1));
+      }
+      frameDoc.head.appendChild(clone);
+    }
+    setDoc(frameDoc);
+  }
+
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const frame = requestAnimationFrame(() => {
+      const origin = el.querySelector("[data-pb-origin]");
+      const header = el.querySelector("thead");
+      if (origin && header) onMeasured(measureBlocks(el, origin), header.getBoundingClientRect().height);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  return (
+    <>
+      <iframe
+        className="ca-report-measure"
+        aria-hidden
+        tabIndex={-1}
+        title="Report layout"
+        srcDoc="<!DOCTYPE html><html><head></head><body style='margin:0'></body></html>"
+        onLoad={onLoad}
+      />
+      {doc &&
+        createPortal(
+          <div ref={root} className="ca-report-measure-page">
+            {children}
+          </div>,
+          doc.body,
+        )}
+    </>
+  );
+}
+
+/** One page's footer, as printed in the page's bottom margin. */
+function PageFooter({ page, total, left }: { page: number; total: number; left: string }) {
+  return (
+    <div className="pfoot">
+      <div className="pfoot-line" data-testid="ca-report-page-footer">
+        <span>{left}</span>
+        <span>
+          Page {page} of {total}
+        </span>
+        <b>Building Community</b>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Between two pages on screen: the rest of the page (filled by `fitPages`),
+ * its footer, a gap, and the next page's top margin and header band. When
+ * printing it is only a forced page break.
+ */
+function PageGap({ page, total, footer, band }: { page: number; total: number; footer: string; band: React.ReactNode }) {
+  return (
+    <div className="pgap" data-page={page}>
+      <div className="pg-fill" />
+      <PageFooter page={page - 1} total={total} left={footer} />
+      <div className="pgap-gutter" />
+      <div className="pgap-top" />
+      <div className="hdr">{band}</div>
+    </div>
+  );
+}
+
+/**
+ * Makes every page on screen exactly one Letter page tall: each page's
+ * filler takes up the room its content leaves. Only grows a page when the
+ * editor's controls make it taller than the printed page.
+ */
+function fitPages(root: HTMLElement, bodyPx: number) {
+  const origin = root.querySelector("[data-pb-origin]");
+  if (!origin) return;
+  const scale = root.getBoundingClientRect().width / root.offsetWidth || 1;
+  const ends = Array.from(root.querySelectorAll<HTMLElement>(".pgap, .pend"));
+  let start = origin.getBoundingClientRect().top;
+  const fills = ends.map((end) => {
+    const fill = end.querySelector<HTMLElement>(".pg-fill")!;
+    const used = (fill.getBoundingClientRect().top - start) / scale;
+    start = end.getBoundingClientRect().bottom;
+    return { fill, height: Math.max(0, bodyPx - used) };
+  });
+  for (const { fill, height } of fills) fill.style.height = `${height}px`;
+}
+
+function ReportSheet({
+  content,
+  photoUrl,
+  reportNumber,
+  revision,
+  dateIssued,
+  locations,
+  editing,
+  paging,
+}: DocumentProps & { paging: Paging | null }) {
   const [picker, setPicker] = useState<PickerTarget | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!paging || !root) return;
+    const frame = requestAnimationFrame(() => fitPages(root, paging.bodyPx));
+    return () => cancelAnimationFrame(frame);
+  });
   const issued = revision !== null && dateIssued !== null;
   const issuedLabel = issued ? formatLongDate(dateIssued) : editing ? "Set when issued" : "Not issued (draft)";
   const coverUrl = content.coverPhotoId ? photoUrl(content.coverPhotoId) : null;
@@ -121,6 +314,7 @@ export function CaReportDocument({
       content.items.map((i) => (i.id === id ? { ...i, ...patch } : i)),
     );
   const captionOf = (id: string) => ed?.photos.find((p) => p.id === id)?.caption ?? "";
+  const locate = (item: CaReportItem) => (locations ? itemLocation(item, locations.list) : undefined);
 
   /** Camera / device photos: saved to the project (offline-safe), then placed. */
   async function addFiles(target: PickerTarget, files: File[]) {
@@ -146,9 +340,7 @@ export function CaReportDocument({
     const existing = new Set(kept.map((p) => p.photoId));
     const added = [...new Set(ids)].filter((id) => !existing.has(id)).map((id) => ({ photoId: id, caption: captionOf(id) }));
     if (!added.length) return;
-    setItem(item.id, {
-      photos: at === undefined ? [...kept, ...added] : [...kept.slice(0, at), ...added, ...kept.slice(at)],
-    });
+    setItem(item.id, withPhotoEdit(item, at === undefined ? [...kept, ...added] : [...kept.slice(0, at), ...added, ...kept.slice(at)]));
   }
 
   const pickerItem = picker?.kind === "item" ? content.items.find((i) => i.id === picker.itemId) : undefined;
@@ -164,9 +356,32 @@ export function CaReportDocument({
     </div>
   );
 
+  const footerText = `Parkhill Field Observation Report · Date Issued: ${issued ? issuedLabel : "Not issued (draft)"}`;
+  const band = (repeat: boolean) => (
+    <div className="band">
+      {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity; plain img prints reliably */}
+      <img src="/ca-report-logo.png" className="logo" alt={repeat ? "" : "Parkhill"} />
+      <span className="ttl">Field Observation Report</span>
+      <span className="rev" {...(repeat ? {} : { "data-testid": "ca-report-rev" })}>
+        {reportNumber ? `No. ${reportNumber}` : "No. —"}
+        {issued ? ` · Rev ${revision}` : " · Draft"}
+      </span>
+    </div>
+  );
+  const brk: Breaker = (key) => {
+    const page = paging?.starts.get(key);
+    return page ? <PageGap page={page} total={paging!.total} footer={footerText} band={band(true)} /> : null;
+  };
+
   return (
-    <SheetScaler editing={Boolean(ed)}>
-      <div className={`ca-report${ed ? " editing" : ""}`} data-print="ca-report" data-testid={ed ? "ca-report-editor" : "ca-report-document"}>
+    <>
+      <div
+        ref={rootRef}
+        className={`ca-report${ed ? " editing" : ""}${paging ? " paged" : ""}`}
+        data-print="ca-report"
+        data-testid={ed ? "ca-report-editor" : "ca-report-document"}
+        data-pages={paging?.total}
+      >
         {/* Date Issued in the printed footer, as the template's script does. */}
         <style>{`@page ca-report{@bottom-left{content:"Parkhill Field Observation Report  \\00B7  Date Issued: ${cssString(issued ? issuedLabel : "Not issued (draft)")}"}}`}</style>
 
@@ -174,26 +389,20 @@ export function CaReportDocument({
           <thead>
             <tr>
               <td>
-                <div className="hdr">
-                  <div className="band">
-                    {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity; plain img prints reliably */}
-                    <img src="/ca-report-logo.png" className="logo" alt="Parkhill" />
-                    <span className="ttl">Field Observation Report</span>
-                    <span className="rev" data-testid="ca-report-rev">
-                      {reportNumber ? `No. ${reportNumber}` : "No. —"}
-                      {issued ? ` · Rev ${revision}` : " · Draft"}
-                    </span>
-                  </div>
-                </div>
+                <div className="hdr">{band(false)}</div>
               </td>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td>
-                {!issued && <div className="draftmark">DRAFT — NOT ISSUED</div>}
+              <td data-pb-origin="">
+                {!issued && (
+                  <div className="draftmark" {...pageBlock("draft", { keepWithNext: true })}>
+                    DRAFT — NOT ISSUED
+                  </div>
+                )}
 
-                <div className="info">
+                <div className="info" {...pageBlock("info")}>
                   <div className="grid">
                     {field("To", "to", "Owner / client")}
                     {field("Project", "projectName")}
@@ -281,7 +490,8 @@ export function CaReportDocument({
                 </div>
 
                 <div className="body">
-                  <div className="cond">
+                  {brk("cond")}
+                  <div className="cond" {...pageBlock("cond")}>
                     <div className="grp">
                       <span className="sl">Weather</span>
                       {legacyChips &&
@@ -362,19 +572,27 @@ export function CaReportDocument({
                   </div>
 
                   {hasDeficientItems(content.items) && (
-                    <div className="notice" data-testid="ca-report-notice">
-                      <h4>NOTICE OF DEFICIENT ITEMS</h4>
-                      <p>
-                        Observed work includes items that appear to be deficient, incomplete, or not in conformance
-                        with the contract documents. The Contractor is requested to review these items and take
-                        appropriate corrective action.
-                      </p>
-                    </div>
+                    <>
+                      {brk("notice")}
+                      <div className="notice" data-testid="ca-report-notice" {...pageBlock("notice")}>
+                        <h4>NOTICE OF DEFICIENT ITEMS</h4>
+                        <p>
+                          Observed work includes items that appear to be deficient, incomplete, or not in conformance
+                          with the contract documents. The Contractor is requested to review these items and take
+                          appropriate corrective action.
+                        </p>
+                      </div>
+                    </>
                   )}
 
-                  <h3>Site Activity</h3>
-                  <div className="subh">Persons Contacted / Present</div>
-                  <table className="people">
+                  {brk("h-site")}
+                  <h3 {...pageBlock("h-site", { keepWithNext: true })}>Site Activity</h3>
+                  {brk("subh")}
+                  <div className="subh" {...pageBlock("subh", { keepWithNext: true })}>
+                    Persons Contacted / Present
+                  </div>
+                  {brk("people")}
+                  <table className="people" {...pageBlock("people")}>
                     <thead>
                       <tr>
                         <th>Name</th>
@@ -439,7 +657,8 @@ export function CaReportDocument({
                       <LuPlus aria-hidden /> Add person
                     </button>
                   )}
-                  <p>
+                  {brk("materials")}
+                  <p {...pageBlock("materials")}>
                     <b>Materials Stored On-Site:</b>{" "}
                     {ed ? (
                       <Editable multiline value={content.materialsStored} onChange={(v) => set("materialsStored", v)} label="Materials stored on-site" />
@@ -447,7 +666,8 @@ export function CaReportDocument({
                       content.materialsStored
                     )}
                   </p>
-                  <p>
+                  {brk("client-ai")}
+                  <p {...pageBlock("client-ai")}>
                     <b>Requested Action Items by Client:</b>{" "}
                     {ed ? (
                       <Editable
@@ -461,8 +681,10 @@ export function CaReportDocument({
                     )}
                   </p>
 
-                  <h3>Work in Progress</h3>
-                  <p>
+                  {brk("h-wip")}
+                  <h3 {...pageBlock("h-wip", { keepWithNext: true })}>Work in Progress</h3>
+                  {brk("summary")}
+                  <p {...pageBlock("summary")}>
                     <b>Summary of Work Progress:</b>{" "}
                     {ed ? (
                       <Editable multiline value={content.workSummary} onChange={(v) => set("workSummary", v)} label="Summary of work progress" />
@@ -470,18 +692,25 @@ export function CaReportDocument({
                       content.workSummary
                     )}
                   </p>
-                  <p className="disc">
+                  {brk("disc")}
+                  <p className="disc" {...pageBlock("disc")}>
                     Photos are intended to generally show the progress of the project. They are not intended to
                     indicate the quality or deficiency of the work unless specifically noted.
                   </p>
 
                   {content.items.map((item, index) => (
+                    <Fragment key={item.id}>
+                    {brk(`item:${item.id}`)}
                     <Item
-                      key={item.id}
                       item={item}
                       index={index}
                       total={content.items.length}
                       photoUrl={photoUrl}
+                      brk={brk}
+                      location={locate(item)}
+                      zoom={content.locationZoom ?? {}}
+                      drawingUrl={locations?.drawingUrl ?? noPhoto}
+                      onZoom={ed && ((pinId, zoom) => set("locationZoom", { ...content.locationZoom, [pinId]: zoom }))}
                       editing={
                         ed && {
                           change: (patch) => setItem(item.id, patch),
@@ -493,6 +722,7 @@ export function CaReportDocument({
                         }
                       }
                     />
+                    </Fragment>
                   ))}
                   {ed && (
                     <button
@@ -506,14 +736,24 @@ export function CaReportDocument({
                     </button>
                   )}
 
-                  <h3>Comments</h3>
+                  {brk("h-comments")}
+                  <h3 {...pageBlock("h-comments", { keepWithNext: true })}>Comments</h3>
+                  {brk("comments")}
                   {ed ? (
-                    <Editable as="p" multiline value={content.comments} onChange={(v) => set("comments", v)} label="Comments" placeholder="Click to add comments" />
+                    <Editable
+                      as="p"
+                      multiline
+                      value={content.comments}
+                      onChange={(v) => set("comments", v)}
+                      label="Comments"
+                      placeholder="Click to add comments"
+                    />
                   ) : (
-                    <p>{content.comments}</p>
+                    <p {...pageBlock("comments")}>{content.comments}</p>
                   )}
 
-                  <div className="dist">
+                  {brk("dist")}
+                  <div className="dist" {...pageBlock("dist")}>
                     <span className="k">DISTRIBUTION</span>
                     {(["owner", "parkhill", "contractor"] as const).map((k) => {
                       const label = k === "owner" ? "Owner" : k === "parkhill" ? "Parkhill" : "Contractor";
@@ -538,20 +778,18 @@ export function CaReportDocument({
                     })}
                   </div>
 
-                  {locations && (
-                    <LocationPages
-                      locations={locations.list}
-                      zoom={content.locationZoom ?? {}}
-                      photoUrl={photoUrl}
-                      drawingUrl={locations.drawingUrl}
-                      onZoom={ed && ((pinId, zoom) => set("locationZoom", { ...content.locationZoom, [pinId]: zoom }))}
-                    />
+                  {paging ? (
+                    // The last page: filled to a full page, with its footer.
+                    <div className="pend">
+                      <div className="pg-fill" />
+                      <PageFooter page={paging.total} total={paging.total} left={footerText} />
+                    </div>
+                  ) : (
+                    <div className="screen-footer screen-only">
+                      <span>{footerText}</span>
+                      <b>Building Community</b>
+                    </div>
                   )}
-
-                  <div className="screen-footer screen-only">
-                    <span>Parkhill Field Observation Report · Date Issued: {issued ? issuedLabel : "Not issued (draft)"}</span>
-                    <b>Building Community</b>
-                  </div>
                 </div>
               </td>
             </tr>
@@ -571,7 +809,7 @@ export function CaReportDocument({
           onPick={(ids) => picker && place(picker, ids)}
         />
       )}
-    </SheetScaler>
+    </>
   );
 }
 
@@ -592,17 +830,32 @@ function Item({
   index,
   total,
   photoUrl,
+  brk,
+  location,
+  zoom,
+  drawingUrl,
+  onZoom,
   editing,
 }: {
   item: CaReportItem;
   index: number;
   total: number;
   photoUrl: (photoId: string) => string | null;
+  brk: Breaker;
+  /** Where the observation was made: shown with its floor plan in the item's top-right corner. */
+  location: CaReportLocation | undefined;
+  /** Saved floor-plan zoom per pin id. */
+  zoom: Record<string, number>;
+  drawingUrl: (drawingId: string) => string | null;
+  /** Editing only: saves a pin's floor-plan zoom. */
+  onZoom?: (pinId: string, zoom: number) => void;
   editing?: ItemEditing;
 }) {
   const number = itemNumber(index);
   const label = `Item ${number}`;
   const [confirmRemove, setConfirmRemove] = useState(false);
+  /** The engineer's change to the photos (taken-out pin photos are not added back on their own). */
+  const setPhotos = (photos: CaItemPhoto[]) => editing?.change(withPhotoEdit(item, photos));
 
   // In edit mode an "add photo" box follows the last photo; it never prints,
   // so a lone photo still prints alone in the left column.
@@ -655,7 +908,7 @@ function Item({
                   type="button"
                   className="icon-btn"
                   aria-label={`Remove photo ${pi + 1} from ${label}`}
-                  onClick={() => editing.change({ photos: item.photos.filter((_, j) => j !== pi) })}
+                  onClick={() => setPhotos(item.photos.filter((_, j) => j !== pi))}
                 >
                   <LuX />
                 </button>
@@ -672,7 +925,7 @@ function Item({
                   type="button"
                   className="icon-btn"
                   aria-label={`Remove photo ${pi + 1} from ${label}`}
-                  onClick={() => editing.change({ photos: item.photos.filter((_, j) => j !== pi) })}
+                  onClick={() => setPhotos(item.photos.filter((_, j) => j !== pi))}
                 >
                   <LuX />
                 </button>
@@ -701,13 +954,17 @@ function Item({
       <div className="ih">
         <b>{label}</b>
         <span className={`badge${isDeficient(item.status) ? " def" : ""}${editing ? " tap" : ""}`}>
-          {CA_STATUS_LABELS[item.status]}
+          {statusLabel(item)}
           {editing && (
             <select
               className="badge-select"
               aria-label={`${label} status`}
               value={item.status}
-              onChange={(e) => editing.change({ status: e.currentTarget.value as CaItemStatus })}
+              onChange={(e) => {
+                const status = e.currentTarget.value as CaItemStatus;
+                // A correction date belongs to Corrected only.
+                editing.change(status === "corrected" ? { status } : { status, correctedOn: undefined });
+              }}
             >
               {CA_ITEM_STATUSES.map((s) => (
                 <option key={s} value={s}>
@@ -732,11 +989,38 @@ function Item({
       )}
     </>
   );
+  // Where it was observed, beside its floor plan (top-right corner).
+  const head = location ? (
+    <div className="item-head">
+      <div className="item-text">
+        {heading}
+        <div className="item-loc" data-testid="ca-location">
+          <div className="loc-k">Location</div>
+          <div className="loc-title" data-testid="ca-location-title">
+            {location.title}
+          </div>
+          {location.subtitle && <div className="loc-sub">{location.subtitle}</div>}
+        </div>
+      </div>
+      <FloorPlanInset
+        location={location}
+        url={location.drawing ? drawingUrl(location.drawing.id) : null}
+        zoom={zoom[location.pinId] ?? MIN_ZOOM}
+        onZoom={onZoom && ((z) => onZoom(location.pinId, z))}
+      />
+    </div>
+  ) : (
+    heading
+  );
 
+  // Pages: a one-row item is one block; a longer one may break between rows,
+  // its heading, text and first row staying together.
+  const blockKey = `item:${item.id}`;
   return (
     <div
-      className={`item${rows.length > 1 ? " long" : ""}`}
+      className={`item${rows.length > 1 ? " long" : ""}${location ? " located" : ""}`}
       data-testid={editing ? "ca-editor-item" : "ca-report-item"}
+      {...pageBlock(blockKey, rows.length > 1 ? { until: ".keep" } : {})}
     >
       {editing && (
         <div className="item-tools screen-only">
@@ -772,7 +1056,7 @@ function Item({
         </div>
       )}
       <div className="keep">
-        {heading}
+        {head}
         {rows.length === 0 ? (
           // No photos: the template's two empty "Photo" boxes - tappable when editing.
           <div className="photo-row" data-testid="ca-report-photo-row">
@@ -796,13 +1080,16 @@ function Item({
         )}
       </div>
       {rows.slice(1).map((row, r) => (
-        <div
-          key={r}
-          className={`photo-row${row.every((c) => c.kind === "add") ? " screen-only" : ""}`}
-          data-testid="ca-report-photo-row"
-        >
-          {row.map(renderCell)}
-        </div>
+        <Fragment key={r}>
+          {brk(`${blockKey}:${r + 1}`)}
+          <div
+            className={`photo-row${row.every((c) => c.kind === "add") ? " screen-only" : ""}`}
+            data-testid="ca-report-photo-row"
+            {...pageBlock(`${blockKey}:${r + 1}`, r === rows.length - 2 ? { until: "parent" } : {})}
+          >
+            {row.map(renderCell)}
+          </div>
+        </Fragment>
       ))}
     </div>
   );
@@ -849,7 +1136,7 @@ function PickerField({
  * type into); the template's typography and colours are kept. Printing
  * ignores both.
  */
-function SheetScaler({ children, editing }: { children: React.ReactNode; editing: boolean }) {
+function SheetScaler({ children, editing }: { children: (compact: boolean) => React.ReactNode; editing: boolean }) {
   const outer = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
 
@@ -863,14 +1150,15 @@ function SheetScaler({ children, editing }: { children: React.ReactNode; editing
     return () => observer.disconnect();
   }, []);
 
-  const sheetPx = 8.5 * 96;
+  // The sheet's 1px borders sit outside the Letter page, so its body is exactly as wide as printed.
+  const sheetPx = 8.5 * 96 + 2;
   const compact = editing && width !== null && width < 700;
   const zoom = !compact && width !== null ? Math.min(1, width / sheetPx) : 1;
 
   return (
     <div ref={outer} data-print="document" style={{ width: "100%" }}>
       <div className={`ca-report-sheet${compact ? " compact" : ""}`} style={compact ? undefined : { zoom }}>
-        {children}
+        {children(compact)}
       </div>
     </div>
   );

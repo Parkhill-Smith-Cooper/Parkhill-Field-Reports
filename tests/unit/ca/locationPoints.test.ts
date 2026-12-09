@@ -105,7 +105,7 @@ describe("location points: in the report", () => {
     ]);
   });
 
-  it("gets no Photo Locations page and no Site Route stop (it has no floor plan)", () => {
+  it("gets no floor plan in the report and no Site Route stop (it has no floor plan)", () => {
     const pins = [point("l1", "Mech room"), placed("p1", "d1")];
     const photos = [
       { id: "a", caption: "", pinId: "l1", takenAt: T },

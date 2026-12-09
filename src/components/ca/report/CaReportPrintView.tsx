@@ -11,7 +11,11 @@ import { useCaDrawings } from "@/hooks/ca/useCaDrawings";
 import { useCaPhotos } from "@/hooks/ca/useCaPhotos";
 import { useCaPins } from "@/hooks/ca/useCaPins";
 import { useCaReport } from "@/hooks/ca/useCaReports";
+import { useCaActionItems } from "@/hooks/ca/useCaActionItems";
+import { pinsOfReport } from "@/lib/ca/pins";
+import { itemStatusesFollowActionItems, reportState } from "@/lib/ca/reportContent";
 import { buildReportLocations } from "@/lib/ca/reportLocations";
+import { syncItemsWithActionItems } from "@/lib/ca/status";
 import { caReportPath } from "@/lib/ca/routes";
 import { fetchCaRevision } from "@/services/ca/reportService";
 import type { CaReportRevision } from "@/types/ca";
@@ -67,18 +71,38 @@ function DraftView({ projectNumber, reportId }: { projectNumber: string; reportI
   const { photos } = useCaPhotos(projectNumber);
   const { pins } = useCaPins(projectNumber);
   const { drawings } = useCaDrawings(projectNumber);
+  const actionItems = useCaActionItems(projectNumber);
   if (!r.loaded || !r.content) return <Loading />;
   const urls = new Map(photos.map((p) => [p.id, p.src]));
   const drawingUrls = new Map(drawings.map((d) => [d.id, d.src]));
+  // As the editor would show it: item statuses follow their action items
+  // until the report is issued (the editor saves that when next opened).
+  const follows = itemStatusesFollowActionItems({
+    serverState: r.serverState,
+    state: r.report ? reportState(r.report) : "draft",
+    hasLocalEdits: r.syncState !== "synced",
+  });
+  const content =
+    !follows || !actionItems.loaded
+      ? r.content
+      : {
+          ...r.content,
+          items: syncItemsWithActionItems(r.content.items, actionItems.forPin, { complete: actionItems.serverLoaded }),
+        };
   return (
     <CaReportDocument
-      content={r.content}
+      content={content}
       photoUrl={(id) => urls.get(id) ?? null}
       reportNumber={r.report?.reportNumber ?? null}
       revision={null}
       dateIssued={null}
       locations={{
-        list: buildReportLocations({ content: r.content, photos, pins, drawings }),
+        list: buildReportLocations({
+          content,
+          photos,
+          pins: pinsOfReport(pins, { reportId, photos, items: content.items }),
+          drawings,
+        }),
         drawingUrl: (id) => drawingUrls.get(id) ?? null,
       }}
     />
@@ -126,7 +150,7 @@ function RevisionView({ projectNumber, reportId, revision }: { projectNumber: st
       reportNumber={rev.reportNumber}
       revision={rev.revision}
       dateIssued={rev.dateIssued}
-      // As frozen at issue time; revisions issued before Photo Locations existed have none.
+      // As frozen at issue time; revisions issued before locations were kept have none.
       locations={rev.locations && { list: rev.locations, drawingUrl: (id) => drawingUrls[id] ?? null }}
     />
   );

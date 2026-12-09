@@ -126,6 +126,7 @@ export function validateActionItem(body: unknown): string | null {
   if (body.dueDate !== "" && !(typeof body.dueDate === "string" && ISO_DATE.test(body.dueDate))) {
     return "Due date must be a date (yyyy-mm-dd) or empty.";
   }
+  if (body.closedAt !== undefined && !isIsoDateTime(body.closedAt)) return "Invalid closed time.";
   if (!isIsoDateTime(body.createdAt) || !isIsoDateTime(body.clientUpdatedAt)) {
     return "Invalid action item timestamps.";
   }
@@ -342,6 +343,29 @@ export function validateReportContent(value: unknown): string | null {
     if (!isStr(item.description)) return "Observation description is too long.";
     if (item.pinId !== undefined && item.pinId !== null && !isValidGeneratedId(item.pinId)) {
       return "Invalid observation pin.";
+    }
+    if (
+      item.excludedPhotoIds !== undefined &&
+      !(
+        Array.isArray(item.excludedPhotoIds) &&
+        item.excludedPhotoIds.length <= MAX_PHOTOS_PER_ITEM &&
+        item.excludedPhotoIds.every((id) => isValidGeneratedId(id))
+      )
+    ) {
+      return "Invalid observation photos.";
+    }
+    if (item.correctedOn !== undefined && !(typeof item.correctedOn === "string" && ISO_DATE.test(item.correctedOn))) {
+      return "Invalid corrected date.";
+    }
+    if (item.actionItem !== undefined) {
+      const ai = item.actionItem;
+      if (
+        !isObj(ai) ||
+        !(CA_ACTION_ITEM_STATUSES as readonly unknown[]).includes(ai.status) ||
+        (ai.closedOn !== undefined && !(typeof ai.closedOn === "string" && ISO_DATE.test(ai.closedOn)))
+      ) {
+        return "Invalid observation action item.";
+      }
     }
     if (!Array.isArray(item.photos) || item.photos.length > MAX_PHOTOS_PER_ITEM) {
       return "Invalid observation photos.";

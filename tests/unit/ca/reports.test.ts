@@ -10,12 +10,19 @@ import { createSyncEngine, type SyncTransport } from "@/lib/ca/offline/syncEngin
 import {
   formatLongDate,
   formatTime,
+  itemsForReport,
   itemsFromPhotos,
   itemsFromPins,
+  itemsInPinOrder,
+  mergeItems,
   move,
+  pinDropOrder,
   photoRows,
   pinsWithoutPhotos,
+  withPhotoEdit,
+  withPinPhotos,
 } from "@/lib/ca/reportLayout";
+import type { CaReportItem } from "@/types/ca";
 import { createMockCaRepository } from "@/repositories/ca/mockCaRepository";
 import type { ReportPutBody } from "@/services/ca/reportService";
 
@@ -70,6 +77,116 @@ describe("create report from selected photos", () => {
     ]);
     expect(items[1].photos[1]).toEqual({ photoId: "p4", caption: "gym 2" });
     expect(items.every((i) => i.status === "in-progress")).toBe(true);
+  });
+
+  it("orders observations first to last by when the pin was dropped, not by photo file dates", () => {
+    let n = 0;
+    // Pins dropped 1 → 2 → 3; library photos whose file dates run the other way.
+    const items = itemsForReport({
+      photos: [
+        { id: "a", caption: "", pinId: "pin1", takenAt: "2026-07-01T10:00:00Z" },
+        { id: "b", caption: "", pinId: "pin2", takenAt: "2026-06-01T10:00:00Z" },
+        { id: "c", caption: "", pinId: "pin3", takenAt: "2026-05-01T10:00:00Z" },
+        { id: "c0", caption: "", pinId: "pin3", takenAt: "2026-04-01T10:00:00Z" },
+        { id: "z", caption: "", takenAt: "2026-01-01T10:00:00Z" },
+      ],
+      pins: [
+        { id: "pin3", label: "Three", note: "", createdAt: "2026-07-14T15:00:00Z" },
+        { id: "pin1", label: "One", note: "", createdAt: "2026-07-14T13:00:00Z" },
+        { id: "pin2", label: "Two", note: "", createdAt: "2026-07-14T14:00:00Z" },
+      ],
+      // A note-only observation made between pins 1 and 2.
+      notePins: [{ id: "note", label: "Note", note: "Missing firestop", createdAt: "2026-07-14T13:30:00Z" }],
+      pinNames: new Map(),
+      newId: () => `caitem_${++n}`,
+    });
+    expect(items.map((i) => i.pinId ?? "loose")).toEqual(["pin1", "note", "pin2", "pin3", "loose"]);
+    expect(items[1]).toMatchObject({ description: "Note: Missing firestop", photos: [] });
+    // Photos within an observation: oldest first.
+    expect(items[3].photos.map((p) => p.photoId)).toEqual(["c0", "c"]);
+  });
+});
+
+describe("observations follow pin order", () => {
+  // pin1 dropped first, then pin2, then pin3.
+  const order = pinDropOrder([
+    { id: "pin2", createdAt: "2026-07-14T10:05:00Z" },
+    { id: "pin1", createdAt: "2026-07-14T10:00:00Z" },
+    { id: "pin3", createdAt: "2026-07-14T10:10:00Z" },
+  ]);
+  const it_ = (id: string, pinId?: string) => ({ id, pinId });
+
+  it("puts an observation added later before the pins dropped after it", () => {
+    const merged = mergeItems([it_("b", "pin2")], [it_("a", "pin1")], order);
+    expect(merged.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(mergeItems([it_("a", "pin1"), it_("c", "pin3")], [it_("b", "pin2")], order).map((i) => i.id)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("adds items without a pin, and pins dropped last, at the end", () => {
+    const merged = mergeItems([it_("a", "pin1"), it_("x")], [it_("c", "pin3"), it_("y")], order);
+    expect(merged.map((i) => i.id)).toEqual(["a", "x", "c", "y"]);
+  });
+
+  it("puts a draft back in pin order, leaving items without a pin in place", () => {
+    const items = [it_("c", "pin3"), it_("x"), it_("a", "pin1"), it_("b", "pin2")];
+    expect(itemsInPinOrder(items, order).map((i) => i.id)).toEqual(["a", "x", "b", "c"]);
+  });
+
+  it("returns the same list when already in pin order", () => {
+    const items = [it_("a", "pin1"), it_("x"), it_("b", "pin2"), it_("gone", "deleted-pin")];
+    expect(itemsInPinOrder(items, order)).toBe(items);
+  });
+});
+
+describe("photos taken at an observation's pin", () => {
+  const T = (h: number) => `2026-07-14T1${h}:00:00Z`;
+  const photos = [
+    { id: "p2", caption: "later", pinId: "pin1", takenAt: T(2) },
+    { id: "p1", caption: "first", pinId: "pin1", takenAt: T(1) },
+    { id: "p3", caption: "elsewhere", pinId: "pin2", takenAt: T(3) },
+    { id: "p4", caption: "no pin", takenAt: T(4) },
+  ];
+  const item = (patch: Partial<CaReportItem> = {}): CaReportItem => ({
+    id: "caitem_1",
+    status: "in-progress",
+    description: "",
+    photos: [],
+    pinId: "pin1",
+    ...patch,
+  });
+
+  it("join its item on their own, oldest first, after its photos", () => {
+    const items = [item({ photos: [{ photoId: "p0", caption: "" }] })];
+    const [next] = withPinPhotos(items, photos, new Set(["p0"]));
+    expect(next.photos.map((p) => p.photoId)).toEqual(["p0", "p1", "p2"]);
+    expect(next.photos[1]).toEqual({ photoId: "p1", caption: "first" });
+  });
+
+  it("leave alone photos already in the report, taken out by the engineer, or at no pin; same array when nothing changes", () => {
+    const items = [item({ excludedPhotoIds: ["p2"] }), item({ id: "caitem_2", pinId: undefined })];
+    expect(withPinPhotos(items, photos, new Set(["p1"]))).toBe(items);
+  });
+
+  it("go to the first item when two share the pin", () => {
+    const [a, b] = withPinPhotos([item(), item({ id: "caitem_2" })], photos, new Set());
+    expect(a.photos).toHaveLength(2);
+    expect(b.photos).toHaveLength(0);
+  });
+
+  it("taken out stay out; put back, they are no longer excluded", () => {
+    const start = item({ photos: [{ photoId: "p1", caption: "" }, { photoId: "p2", caption: "" }] });
+    const removed = { ...start, ...withPhotoEdit(start, [start.photos[1]]) };
+    expect(removed.excludedPhotoIds).toEqual(["p1"]);
+    expect(withPinPhotos([removed], photos, new Set(["p2"]))[0].photos.map((p) => p.photoId)).toEqual(["p2"]);
+    // Reordering excludes nothing.
+    expect(withPhotoEdit(start, [...start.photos].reverse()).excludedPhotoIds).toBeUndefined();
+    // Added back from the panel.
+    const back = withPhotoEdit(removed, [...removed.photos, { photoId: "p1", caption: "" }]);
+    expect(back.excludedPhotoIds).toBeUndefined();
   });
 });
 

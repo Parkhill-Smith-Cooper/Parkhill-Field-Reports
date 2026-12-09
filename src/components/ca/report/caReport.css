@@ -79,9 +79,11 @@
   }
 }
 
-/* On screen: a Letter-width sheet; the page scales it to fit (see CaReportDocument). */
+/* On screen: a Letter-width sheet; the page scales it to fit (see CaReportDocument).
+   Its 1px borders sit outside the page, so the body is as wide as printed (7.8in). */
 .ca-report-sheet {
-  width: 8.5in;
+  box-sizing: border-box;
+  width: calc(8.5in + 2px);
   background: #fff;
   border: 1px solid #ddd;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
@@ -455,36 +457,21 @@
   white-space: pre-line;
 }
 
-/* Photo Locations: extra pages, one section per pin, with the floor plan in
-   the section's top-right corner. */
-.ca-report .locs {
-  break-before: page;
-}
-.ca-report .locs > h3 {
-  margin-top: 0;
-}
-.ca-report .loc {
-  border: 1px solid #e2e2e2;
-  border-radius: 4px;
-  padding: 0.13in 0.17in 0.15in;
-  margin-top: 0.15in;
-  break-inside: avoid-page;
-}
-.ca-report .loc.long {
-  break-inside: auto;
-}
-.ca-report .loc .keep {
-  break-inside: avoid;
-}
-.ca-report .loc-head {
+/* An observation's location: its pin and sheet under the text, and the
+   floor plan in the item's top-right corner (always the same size). */
+.ca-report .item-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.2in;
   margin-bottom: 0.14in;
 }
-.ca-report .loc-text {
+.ca-report .item-text {
+  flex: 1;
   min-width: 0;
+}
+.ca-report .item-loc {
+  margin-top: 0.02in;
 }
 .ca-report .loc-k {
   font-size: 6.5pt;
@@ -494,15 +481,18 @@
   color: #c8102e;
 }
 .ca-report .loc-title {
-  font-size: 11pt;
+  font-size: 9.5pt;
   font-weight: bold;
   margin-top: 2px;
 }
-.ca-report .loc-sub,
-.ca-report .loc-n {
+.ca-report .loc-sub {
   font-size: 7.5pt;
   color: #777;
   margin-top: 3px;
+}
+/* The editor's item buttons sit left of the floor plan. */
+.ca-report .item.located .item-tools {
+  right: calc(0.17in + 2.4in + 0.2in);
 }
 .ca-report .loc-plan {
   position: relative;
@@ -1019,6 +1009,104 @@
   font-size: 8pt;
   font-weight: bold;
 }
-.ca-report-sheet.compact .loc-head {
+/* On a phone the plan goes under the text. */
+.ca-report-sheet.compact .item-head {
   flex-wrap: wrap;
+}
+.ca-report-sheet.compact .item-text {
+  flex-basis: 100%;
+}
+
+/*
+ * Pages (see CaReportDocument). On screen the report is a stack of Letter
+ * pages: page breaks (.pgap) close a page with its filler and footer, leave a
+ * gap, and open the next page with its top margin and header band; the last
+ * page ends with .pend. Pagination comes from the printed layout, measured in
+ * a hidden frame (.ca-report-measure), and the same breaks are forced when
+ * printing.
+ */
+.ca-report-sheet:has(> .ca-report.paged) {
+  padding-bottom: 0;
+}
+/* How far a break must reach out to span the page's body width. */
+.ca-report .body {
+  --bleed: 0.42in;
+}
+.ca-report .item {
+  --bleed: calc(0.42in + 0.17in + 1px);
+}
+.ca-report .pgap,
+.ca-report .pend {
+  position: relative;
+  z-index: 1;
+  margin-inline: calc(-1 * var(--bleed, 0px));
+  background: #fff;
+}
+.ca-report .pg-fill {
+  height: 0;
+}
+.ca-report .pfoot {
+  height: 0.7in;
+  padding-top: 0.3in;
+}
+.ca-report .pfoot-line {
+  display: grid;
+  grid-template-columns: 3.3in 1.2in 3.3in;
+  border-top: 1.5px solid #c8102e;
+  padding-top: 5px;
+  font-size: 6.5pt;
+  color: #777;
+}
+.ca-report .pfoot-line span:nth-child(2) {
+  text-align: center;
+}
+.ca-report .pfoot-line b {
+  color: #c8102e;
+  text-align: right;
+}
+.ca-report .pgap-gutter {
+  /* Out to the sheet's edges, over its border. */
+  margin-inline: calc(-0.35in - 1px);
+  height: 0.35in;
+  background: #eceef1;
+  border-block: 1px solid #d8d8d8;
+  box-shadow: inset 0 6px 8px -6px rgba(0, 0, 0, 0.12), inset 0 -6px 8px -6px rgba(0, 0, 0, 0.12);
+}
+.ca-report .pgap-top {
+  height: 0.4in;
+}
+
+.ca-report-measure {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1200px;
+  height: 100px;
+  border: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ca-report-measure-page {
+  width: 7.8in;
+}
+.ca-report-measure-page .screen-only {
+  display: none !important;
+}
+
+@media print {
+  /* A page break, and nothing else. */
+  .ca-report .pgap {
+    height: 0;
+    margin: 0 !important;
+    overflow: hidden;
+    break-after: page;
+  }
+  .ca-report .pgap > *,
+  .ca-report .pend,
+  .ca-report-measure {
+    display: none !important;
+  }
+}
+.ca-report-sheet.compact .item.located .item-tools {
+  right: 0.1in;
 }

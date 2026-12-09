@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import {
+  caProjectPathForTest,
   createCaProject,
   dropPinAt,
   importMockSheet,
@@ -497,7 +498,7 @@ test("photo panel: photos grouped by pin, selected and dragged onto photo boxes"
   await waitSynced(page);
 });
 
-test("photo locations: grouped pages with captions and a zoomable floor plan", async ({ page }, info) => {
+test("an observation shows where it was made: its floor plan in the item's corner, its pin's photos joining it", async ({ page }, info) => {
   const project = num("LOC", info.project.name);
   await createCaProject(page.request, project);
   await startCaReport(page, project);
@@ -519,13 +520,28 @@ test("photo locations: grouped pages with captions and a zoomable floor plan", a
   await addCapturedPhotos(page, 2);
   await page.getByLabel("Item 001 photo 1 caption").fill("Duct at grid 5");
 
-  // The location section: its photos with captions, and the floor plan.
-  const location = page.getByTestId("ca-location");
-  await expect(location).toHaveCount(1);
+  // The item shows its location and floor plan; there is no separate locations section.
+  const item = page.getByTestId("ca-editor-item");
+  await expect(item).toHaveCount(1);
+  const location = item.getByTestId("ca-location");
   await expect(location.getByTestId("ca-location-title")).toHaveText("Mech room 110");
-  await expect(location.locator(".photo.has img")).toHaveCount(2);
-  await expect(location.locator(".pcap").first()).toHaveText("Duct at grid 5");
-  const plan = location.getByTestId("ca-location-plan");
+  await expect(location).toContainText("A-101");
+  await expect(item.locator(".photo.has img")).toHaveCount(2);
+  await expect(page.getByTestId("ca-locations")).toHaveCount(0);
+  const plan = item.getByTestId("ca-location-plan");
+  const itemBox = (await item.boundingBox())!;
+  const planBox = (await plan.boundingBox())!;
+  const locBox = (await location.boundingBox())!;
+  if (info.project.name === "phone") {
+    // On a phone the plan goes under the location text, above the photos.
+    expect(planBox.y).toBeGreaterThanOrEqual(locBox.y + locBox.height - 1);
+    const firstPhoto = (await item.locator(".photo").first().boundingBox())!;
+    expect(planBox.y + planBox.height).toBeLessThanOrEqual(firstPhoto.y + 1);
+  } else {
+    // Top-right corner of the item.
+    expect(itemBox.x + itemBox.width - (planBox.x + planBox.width)).toBeLessThan(itemBox.width * 0.1);
+    expect(planBox.y - itemBox.y).toBeLessThan(itemBox.height * 0.2);
+  }
   await expect(plan.locator("img")).toHaveCount(1);
   await expect(plan).toHaveAttribute("data-zoom", "1");
   const size = (await plan.boundingBox())!;
@@ -556,6 +572,25 @@ test("photo locations: grouped pages with captions and a zoomable floor plan", a
     .toEqual([2.25]);
   await waitSynced(page);
 
+  // A photo taken at the pin later joins the item on its own…
+  await openReportStep(page, "Capture");
+  await page.getByTestId("ca-pin").click();
+  const again = page.getByTestId("ca-pin-sheet");
+  await again.getByTestId("ca-library-input").setInputFiles({ name: "gauge.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, "Gauge") });
+  await expect(again.getByText("Photos at this pin (3)")).toBeVisible(); // saved as it is added
+  await page.keyboard.press("Escape");
+  await expect(again).toHaveCount(0);
+  await openReportStep(page, "Report");
+  await expect(item.locator(".photo.has img")).toHaveCount(3);
+  await expect(page.getByTestId("ca-unplaced-photos")).toHaveCount(0);
+  // …and one taken out stays out (it can be added again from the photo panel).
+  await page.getByLabel("Remove photo 3 from Item 001").click();
+  await expect(item.locator(".photo.has img")).toHaveCount(2);
+  await page.getByLabel("Item 001 description").click(); // let any automatic step run
+  await expect(item.locator(".photo.has img")).toHaveCount(2);
+  await expect(page.getByTestId("ca-unplaced-photos")).toHaveCount(0);
+  await waitSynced(page);
+
   // The preview and the issued revision show it as saved.
   await page.getByRole("link", { name: "Preview / print draft" }).click();
   const doc = page.getByTestId("ca-report-document");
@@ -570,7 +605,124 @@ test("photo locations: grouped pages with captions and a zoomable floor plan", a
   await expect(issued.getByTestId("ca-location-title")).toHaveText("Mech room 110");
   await expect(issued.getByTestId("ca-location-plan")).toHaveAttribute("data-zoom", "2.25");
   await expect(issued.getByTestId("ca-location-plan").locator("img")).toHaveCount(1);
-  await expect(issued.getByTestId("ca-location").locator(".photo.has img")).toHaveCount(2);
+  await expect(issued.getByTestId("ca-report-item").locator(".photo.has img")).toHaveCount(2);
+  await expect(issued.getByTestId("ca-locations")).toHaveCount(0);
+});
+
+test("observations stay in pin order: one added later goes where its pin belongs", async ({ page }, info) => {
+  const project = num("ORD", info.project.name);
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await importMockSheet(page);
+  for (const [name, fx, color] of [
+    ["Mech Room 101", 0.3, "#7a6a55"],
+    ["Mech Room 102", 0.6, "#4b5d4b"],
+  ] as const) {
+    const pinSheet = await dropPinAt(page, fx, 0.4);
+    await pinSheet.getByLabel("Pin label").fill(name);
+    await pinSheet.getByTestId("ca-library-input").setInputFiles([
+      { name: "p.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, name, color) },
+    ]);
+    await expect(pinSheet.getByText("Photos at this pin (1)")).toBeVisible();
+    await pinSheet.getByRole("button", { name: "Save pin" }).click();
+    await expect(pinSheet).toHaveCount(0);
+  }
+  await expect(page.locator('[data-testid="ca-photo-tile"][data-sync="synced"]')).toHaveCount(2);
+
+  await openReportStep(page, "Report");
+  await addCapturedPhotos(page, 2);
+  const titles = page.getByTestId("ca-editor-item").getByTestId("ca-location-title");
+  await expect(titles).toHaveText(["Mech Room 101", "Mech Room 102"]);
+
+  // Pin 1's observation leaves the report and comes back: it is Item 001 again, not added at the end.
+  await page.getByRole("button", { name: "Remove Item 001", exact: true }).click();
+  await page.getByRole("button", { name: "Remove item", exact: true }).click();
+  await expect(titles).toHaveText(["Mech Room 102"]);
+  await addCapturedPhotos(page, 1);
+  await expect(titles).toHaveText(["Mech Room 101", "Mech Room 102"]);
+  await expect(page.getByTestId("ca-items-out-of-order")).toHaveCount(0);
+
+  // Moved by hand, the order stays until the engineer puts it back in pin order.
+  await page.getByRole("button", { name: "Move Item 001 down" }).click();
+  await expect(titles).toHaveText(["Mech Room 102", "Mech Room 101"]);
+  const notice = page.getByTestId("ca-items-out-of-order");
+  await notice.getByRole("button", { name: "Put in pin order" }).click();
+  await expect(titles).toHaveText(["Mech Room 101", "Mech Room 102"]);
+  await expect(notice).toHaveCount(0);
+});
+
+/** The report as shown on screen: per page, the item labels on it ("Item 001", …). */
+async function screenPages(page: Page): Promise<string[][]> {
+  return page.evaluate(() => {
+    const pages: string[][] = [[]];
+    const nodes = document.querySelectorAll('[data-print="ca-report"] .ih b, [data-testid="ca-report-page-footer"]');
+    for (const node of Array.from(nodes)) {
+      if (node.matches('[data-testid="ca-report-page-footer"]')) pages.push([]);
+      else pages[pages.length - 1].push(node.textContent ?? "");
+    }
+    pages.pop(); // after the last page's footer
+    return pages;
+  });
+}
+
+test("the report is shown as the Letter pages it prints on, page for page", async ({ page }, info) => {
+  const project = num("PAGES", info.project.name);
+  await createCaProject(page.request, project, "Pagination");
+  const reportId = await startCaReport(page, project);
+  await page.goto(`${caProjectPathForTest(project, "reports")}?report=${reportId}`);
+
+  // Seven items without photos (each with its two empty photo boxes): more than two pages.
+  for (let i = 1; i <= 7; i++) {
+    await page.getByRole("button", { name: "Add observation item" }).click();
+    await page.getByLabel(`Item 00${i} description`).fill(`Observation number ${i}.`);
+  }
+  await waitSynced(page);
+  // The editor shows the same pages (on a phone it reflows to the screen as one page instead).
+  const phone = info.project.name === "phone";
+  if (!phone) await expect(page.getByTestId("ca-report-editor")).toHaveAttribute("data-pages", /^[3-9]$/);
+  else await expect(page.getByTestId("ca-report-editor")).not.toHaveAttribute("data-pages", /.*/);
+  const editorPages = phone ? null : Number(await page.getByTestId("ca-report-editor").getAttribute("data-pages"));
+  await page.getByRole("link", { name: "Preview / print draft" }).click();
+  const doc = page.getByTestId("ca-report-document");
+  await expect(doc).toBeVisible();
+
+  // On screen: separate pages, each with "Page X of Y".
+  await expect(doc).toHaveAttribute("data-pages", /^[3-9]$/);
+  const total = Number(await doc.getAttribute("data-pages"));
+  if (editorPages !== null) expect(total).toBe(editorPages);
+  const footers = page.getByTestId("ca-report-page-footer");
+  await expect(footers).toHaveCount(total);
+  await expect(footers.first()).toContainText(`Page 1 of ${total}`);
+  await expect(footers.last()).toContainText(`Page ${total} of ${total}`);
+  // Every page is one Letter page tall (11in at 96px/in, as laid out before the fit-to-width zoom).
+  const heights = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>('[data-testid="ca-report-document"]')!;
+    const scale = root.getBoundingClientRect().width / root.offsetWidth;
+    const sheet = root.closest<HTMLElement>(".ca-report-sheet")!;
+    const edges = [sheet.getBoundingClientRect().top + 1 * scale];
+    for (const gap of Array.from(root.querySelectorAll(".pgap-gutter"))) {
+      const r = gap.getBoundingClientRect();
+      edges.push(r.top, r.bottom);
+    }
+    edges.push(sheet.getBoundingClientRect().bottom - 1 * scale);
+    const out: number[] = [];
+    for (let i = 0; i < edges.length; i += 2) out.push((edges[i + 1] - edges[i]) / scale);
+    return out;
+  });
+  expect(heights).toHaveLength(total);
+  for (const h of heights) expect(Math.abs(h - 1056)).toBeLessThan(2);
+
+  // Printed: the same pages, holding the same items.
+  const onScreen = await screenPages(page);
+  expect(onScreen).toHaveLength(total);
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({ format: "Letter", printBackground: true, preferCSSPageSize: true });
+  await page.emulateMedia({ media: "screen" });
+  const printed = await pdfText(pdf);
+  expect(printed.pages).toBe(total);
+  onScreen.forEach((items, i) => {
+    for (const label of items) expect(printed.perPage[i], `${label} on page ${i + 1}`).toContain(label);
+  });
 });
 
 /** Text of a PDF, per page, using pdf.js in Node. */

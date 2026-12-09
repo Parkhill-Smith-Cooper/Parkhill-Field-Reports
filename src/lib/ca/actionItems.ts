@@ -42,6 +42,35 @@ export function laterThan(previous: string, atLeast: string = new Date().toISOSt
   return new Date(Math.max(Date.parse(atLeast) || 0, floor)).toISOString();
 }
 
+/**
+ * `closedAt` for `next`, moving on from `previous`: kept while it stays
+ * closed, `at` when it becomes closed, gone when it is open again.
+ */
+export function withClosedAt(
+  previous: (Pick<CaActionItem, "status" | "closedAt"> & { clientUpdatedAt?: string }) | undefined,
+  next: Pick<CaActionItem, "status">,
+  at: string,
+): { closedAt?: string } {
+  if (next.status !== "closed") return { closedAt: undefined };
+  // Already closed: keep its date (closed before dates were kept: its last edit).
+  if (previous?.status === "closed") return { closedAt: previous.closedAt ?? previous.clientUpdatedAt ?? at };
+  return { closedAt: at };
+}
+
+/** The day (yyyy-mm-dd, in this device's time zone) a closed item was closed. */
+export function closedOn(item: Pick<CaActionItem, "status" | "closedAt" | "clientUpdatedAt">): string | undefined {
+  if (item.status !== "closed") return undefined;
+  const at = item.closedAt ?? item.clientUpdatedAt;
+  return /^\d{4}-\d{2}-\d{2}/.test(at) ? localDate(at) : undefined;
+}
+
+function localDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 /** The CA app's status names. */
 export const CCR_STATUS: Record<CaActionItemStatus, string> = {
   open: "Open",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { issueReport } from "@/lib/ca/issueReport";
-import { buildReportLocations, INSET_HEIGHT, INSET_WIDTH, insetView } from "@/lib/ca/reportLocations";
+import { buildReportLocations, INSET_HEIGHT, INSET_WIDTH, insetView, itemLocation } from "@/lib/ca/reportLocations";
 import { validateReportContent } from "@/lib/ca/validation";
 import { createMockCaRepository } from "@/repositories/ca/mockCaRepository";
 import type { CaDrawing, CaReportItem } from "@/types/ca";
@@ -36,7 +36,7 @@ const item = (id: string, photos: [string, string][]): CaReportItem => ({
   photos: photos.map(([photoId, caption]) => ({ photoId, caption })),
 });
 
-describe("Photo Locations pages", () => {
+describe("observation locations", () => {
   const pins = [
     pin("capin_a", { label: "Mech room 110", x: 0.25, y: 0.75 }),
     pin("capin_b", { createdAt: "2026-07-14T15:00:00.000Z" }),
@@ -73,6 +73,19 @@ describe("Photo Locations pages", () => {
     });
     // A photo used twice shows once, with its first caption.
     expect(locations[1]).toMatchObject({ x: 0.25, y: 0.75, photos: [{ photoId: "caph_2", caption: "Duct at grid 5" }] });
+  });
+
+  it("gives each item its own pin's location (even without photos), else its photos' pin", () => {
+    const withPin = { ...item("caitem_1", []), pinId: "capin_a" };
+    const fromPhotos = item("caitem_2", [["caph_3", ""]]);
+    const loose = item("caitem_3", [["caph_4", ""]]);
+    const locations = buildReportLocations({ content: { items: [withPin, fromPhotos, loose] }, photos, pins, drawings: [drawing("cadwg_1")] });
+    expect(locations.map((l) => l.pinId)).toEqual(["capin_a", "capin_b"]);
+    expect(itemLocation(withPin, locations)?.title).toBe("Mech room 110");
+    expect(itemLocation(fromPhotos, locations)?.pinId).toBe("capin_b");
+    expect(itemLocation(loose, locations)).toBeUndefined();
+    // A deleted pin has no location to show.
+    expect(itemLocation({ ...item("caitem_4", []), pinId: "capin_gone" }, locations)).toBeUndefined();
   });
 
   it("shows no floor plan when the pin's drawing is unknown", () => {
@@ -122,7 +135,7 @@ describe("floor-plan inset", () => {
   });
 });
 
-describe("issuing with Photo Locations", () => {
+describe("issuing with locations", () => {
   async function setup() {
     const repo = createMockCaRepository({ dataDir: null });
     await repo.projects.create({ projectNumber: PROJECT, name: "S", source: "mock" }, "a");

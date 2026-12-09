@@ -51,6 +51,25 @@ export function reportState(
   return report.hasUnissuedChanges ? "revising" : "issued";
 }
 
+/**
+ * Whether a report's item statuses may follow their action items now: only
+ * when it is known not to be an issued report with no edits since (that is a
+ * snapshot, changed only by the engineer). Until the server has answered,
+ * that is known only for a report that never reached it, or one with edits
+ * on this device not yet uploaded (a draft, or the next revision).
+ */
+export function itemStatusesFollowActionItems(input: {
+  serverState: "loading" | "ok" | "missing" | "offline";
+  /** The editor's state, from the server's report (when `serverState` is "ok"). */
+  state: CaReportState;
+  /** Edits on this device not yet uploaded. */
+  hasLocalEdits: boolean;
+}): boolean {
+  if (input.serverState === "ok") return input.state !== "issued";
+  if (input.serverState === "missing") return true;
+  return input.serverState === "offline" && input.hasLocalEdits;
+}
+
 /** Every photo id the content refers to, cover photo first. */
 export function referencedPhotoIds(content: CaReportContent): string[] {
   const ids = new Set<string>();
@@ -59,6 +78,24 @@ export function referencedPhotoIds(content: CaReportContent): string[] {
     for (const photo of item.photos) ids.add(photo.photoId);
   }
   return [...ids];
+}
+
+/**
+ * The content without these photos (deleted from the project): taken out of
+ * the items and the project photo. Returns `content` itself when it uses none.
+ */
+export function withoutPhotos(content: CaReportContent, photoIds: ReadonlySet<string>): CaReportContent {
+  if (!referencedPhotoIds(content).some((id) => photoIds.has(id))) return content;
+  const next: CaReportContent = {
+    ...content,
+    items: content.items.map((item) =>
+      item.photos.some((p) => photoIds.has(p.photoId))
+        ? { ...item, photos: item.photos.filter((p) => !photoIds.has(p.photoId)) }
+        : item,
+    ),
+  };
+  if (next.coverPhotoId && photoIds.has(next.coverPhotoId)) delete next.coverPhotoId;
+  return next;
 }
 
 /** Item numbers are positional and zero-padded, as in the template ("001"). */

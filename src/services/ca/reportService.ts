@@ -49,7 +49,7 @@ export async function fetchCaRevision(
 ): Promise<{
   revision: CaReportRevision;
   photoUrls: Record<string, string>;
-  /** Drawing id → read URL, for the frozen Photo Locations floor plans. */
+  /** Drawing id → read URL, for the frozen location floor plans. */
   drawingUrls?: Record<string, string>;
 }> {
   return apiGet(`${one(projectNumber, reportId)}/revisions/${revision}`);

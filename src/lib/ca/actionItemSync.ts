@@ -1,6 +1,6 @@
 import "server-only";
 
-import { CCR_STATUS, laterThan, needsCcrSync } from "@/lib/ca/actionItems";
+import { CCR_STATUS, laterThan, needsCcrSync, withClosedAt } from "@/lib/ca/actionItems";
 import type { CcrActionItemPut, CcrActionItemState } from "@/lib/ca/ccrActionItems";
 import type { CaActionItemSink, CaRepository } from "@/lib/ca/contracts";
 import { isPlaced, numberPins, pinName } from "@/lib/ca/pins";
@@ -125,6 +125,7 @@ export async function pushActionItem(
     return {
       ...current,
       status: result.state.status,
+      ...withClosedAt(current, result.state, result.state.updatedAt),
       assignees: result.state.assignees,
       dueDate: result.state.dueDate,
       clientUpdatedAt: stamp,
@@ -176,6 +177,7 @@ export async function applyCcrChange(
     return {
       ...current,
       status: state.status,
+      ...withClosedAt(current, state, state.updatedAt),
       assignees: state.assignees,
       dueDate: state.dueDate,
       deleted: false,

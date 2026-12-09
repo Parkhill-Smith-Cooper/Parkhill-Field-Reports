@@ -12,7 +12,7 @@ import { useCaProject } from "@/context/CaProjectContext";
 import { useCaPhotos } from "@/hooks/ca/useCaPhotos";
 import { useCaPins } from "@/hooks/ca/useCaPins";
 import { useReportSheets } from "@/hooks/ca/useReportSheets";
-import { numberPins, pinName } from "@/lib/ca/pins";
+import { numberPins, pinName, pinsOfReport } from "@/lib/ca/pins";
 import { photosOfReport } from "@/lib/ca/reportPhotos";
 import { caReportPath } from "@/lib/ca/routes";
 import { buildSiteRoute, routeDays } from "@/lib/ca/siteRoute";
@@ -38,9 +38,10 @@ export function CaReportRouteStep({ reportId }: { reportId: string }) {
   const { loaded } = sheets.drawingsHook;
   // The report's own floor plans that have been opened (a route needs pins).
   const drawings = sheets.choices.filter((d) => !d.unrendered);
-  const { pins } = useCaPins(projectNumber);
+  const { pins: projectPins } = useCaPins(projectNumber);
   const { photos: allPhotos } = useCaPhotos(projectNumber);
   const photos = photosOfReport(allPhotos, reportId);
+  const pins = pinsOfReport(projectPins, { reportId, photos: allPhotos, items: sheets.report.content?.items });
   const [drawingId, setDrawingId] = useState<string | null>(null);
   const [day, setDay] = useState<string>("");
 

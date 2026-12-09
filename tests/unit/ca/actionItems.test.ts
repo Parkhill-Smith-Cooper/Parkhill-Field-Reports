@@ -269,7 +269,7 @@ describe("changes made in the CA app", () => {
     expect(await applyCcrChange(deps, PROJECT, ID)).toBe("applied");
 
     const after = (await repo.actionItems.get(PROJECT, ID))!;
-    expect(after).toMatchObject({ status: "closed", assignees: ["gc@x.com"] });
+    expect(after).toMatchObject({ status: "closed", assignees: ["gc@x.com"], closedAt: T(40) });
     expect(after.clientUpdatedAt > before.clientUpdatedAt).toBe(true);
     expect(needsCcrSync(after)).toBe(false); // not echoed back
     // A device's older edit no longer wins.

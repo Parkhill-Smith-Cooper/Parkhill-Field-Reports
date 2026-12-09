@@ -28,6 +28,13 @@ async function serverActionItems(request: APIRequestContext, projectNumber: stri
   return ((await response.json()) as { actionItems: ServerItem[] }).actionItems;
 }
 
+/** The report draft's items as the server holds them. */
+async function serverReportItems(request: APIRequestContext, projectNumber: string, reportId: string) {
+  const response = await request.get(`/api/ca/projects/${encodeURIComponent(projectNumber)}/reports/${reportId}`);
+  if (!response.ok()) return [];
+  return ((await response.json()) as { report: { draft: { items: { status: string; correctedOn?: string }[] } } }).report.draft.items;
+}
+
 /** Adds a location point with a name and a photo, from the empty Capture step. */
 async function addPointWithPhoto(page: Page, name: string) {
   await page.getByTestId("ca-add-point-empty").click();
@@ -94,6 +101,70 @@ test("flag an observation in the pin sheet, track it on the Action Items tab, cl
   // Back in the report, the observation shows it closed.
   await page.goto(`${caProjectPathForTest(project, "reports")}?report=${reportId}&step=capture`);
   await expect(page.getByTestId("ca-location-point-action-item")).toContainText("Closed");
+});
+
+test("a flagged observation is Deficient in the report (with the notice); closed, it is Corrected with the date", async ({ page }, info) => {
+  const project = num("AIREP", info.project.name);
+  await createCaProject(page.request, project, "Action items", "manual");
+  const reportId = await startCaReport(page, project);
+  const reportUrl = `${caProjectPathForTest(project, "reports")}?report=${reportId}`;
+
+  const sheet = await addPointWithPhoto(page, "Area A footing");
+  await sheet.getByTestId("ca-pin-action-item-switch").click();
+  await sheet.getByRole("button", { name: "Save location point" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect
+    .poll(async () => (await serverActionItems(page.request, project))[0]?.status, { timeout: 30_000 })
+    .toBe("open");
+
+  // Report step: the observation comes in Deficient, and the notice shows.
+  await page.goto(reportUrl);
+  const banner = page.getByTestId("ca-unplaced-photos");
+  await banner.getByRole("button", { name: "Add to report" }).click();
+  await expect(page.getByLabel("Item 001 status")).toHaveValue("deficient");
+  await expect(page.getByTestId("ca-report-notice")).toBeVisible();
+  await expect
+    .poll(async () => (await serverReportItems(page.request, project, reportId)).map((i) => i.status), { timeout: 30_000 })
+    .toEqual(["deficient"]);
+
+  // Closed on the Action Items tab…
+  await page.goto(caProjectPathForTest(project, "actions"));
+  await page.getByTestId("ca-action-item").getByTestId("ca-action-item-status").selectOption("closed");
+  await expect
+    .poll(async () => (await serverActionItems(page.request, project))[0]?.status, { timeout: 30_000 })
+    .toBe("closed");
+
+  // …the item is Corrected, dated, and the notice is gone.
+  await page.goto(reportUrl);
+  await expect(page.getByLabel("Item 001 status")).toHaveValue("corrected");
+  await expect(page.getByTestId("ca-report-notice")).toHaveCount(0);
+  await expect
+    .poll(async () => (await serverReportItems(page.request, project, reportId)).map((i) => i.status), { timeout: 30_000 })
+    .toEqual(["corrected"]);
+  await expect(page.getByTestId("ca-report-sync")).toHaveText(/All changes saved and synced/, { timeout: 30_000 });
+  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  await page.getByRole("link", { name: "Preview / print draft" }).click();
+  const badge = page.getByTestId("ca-report-item").locator(".badge");
+  await expect(badge).toHaveText(`Corrected · ${today}`);
+
+  // Issued, then reopened: the issued revision never changes.
+  await page.getByRole("link", { name: "Back to report" }).click();
+  await page.getByRole("button", { name: "Issue report" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Issue Rev 0" }).click();
+  await expect(page).toHaveURL(/view=print&rev=0/);
+  await page.goto(caProjectPathForTest(project, "actions"));
+  await page.getByTestId("ca-action-items-filter-all").click();
+  await page.getByTestId("ca-action-item").getByTestId("ca-action-item-status").selectOption("open");
+  await expect
+    .poll(async () => (await serverActionItems(page.request, project))[0]?.status, { timeout: 30_000 })
+    .toBe("open");
+  await page.goto(reportUrl);
+  await expect(page.getByTestId("ca-revisions")).toBeVisible(); // the server has answered
+  await expect(page.getByLabel("Item 001 status")).toHaveValue("corrected");
+  await expect(page.getByText("Rev 0 is issued and cannot change.", { exact: false })).toBeVisible();
+  expect((await serverReportItems(page.request, project, reportId)).map((i) => i.status)).toEqual(["corrected"]);
+  await page.goto(`${reportUrl}&view=print&rev=0`);
+  await expect(page.getByTestId("ca-report-item").locator(".badge")).toHaveText(`Corrected · ${today}`);
 });
 
 test("the switch on an observation's photo group flags it, and switching off removes it", async ({ page }, info) => {

@@ -3,7 +3,7 @@
 import { Box, Button, Dialog, Grid, HStack, Portal, Spinner, Stack, Text } from "@chakra-ui/react";
 import { CaStateLink } from "@/components/ca/CaStateLink";
 import { useEffect, useRef, useState } from "react";
-import { LuClock, LuCircleCheck, LuEye, LuFileCheck, LuImagePlus, LuTrash2 } from "react-icons/lu";
+import { LuArrowDownUp, LuClock, LuCircleCheck, LuEye, LuFileCheck, LuImagePlus, LuTrash2 } from "react-icons/lu";
 
 import { CaReportStateBadge } from "@/components/ca/CaReportStateBadge";
 import { CaReportDocument } from "@/components/ca/report/CaReportDocument";
@@ -21,12 +21,22 @@ import { useCaReport, useCaReports } from "@/hooks/ca/useCaReports";
 import { caSync } from "@/lib/ca/offline/appSync";
 import { deleteLocalDraft, draftHasPendingSync, getLocalDraft } from "@/lib/ca/offline/draftStore";
 import { groupPhotosByPin, photoIdsInReport, type CaPhotoGroup } from "@/lib/ca/photoGroups";
-import { numberPins, pinNameMap } from "@/lib/ca/pins";
+import { numberPins, pinNameMap, pinsOfReport } from "@/lib/ca/pins";
 import { buildReportLocations } from "@/lib/ca/reportLocations";
-import { reportState } from "@/lib/ca/reportContent";
+import { itemStatusesFollowActionItems, reportState } from "@/lib/ca/reportContent";
 import { newCaItemId } from "@/lib/ca/ids";
 import { photosAvailableToReport } from "@/lib/ca/reportPhotos";
-import { formatLongDate, itemsFromPhotos, itemsFromPins, pinsWithoutPhotos } from "@/lib/ca/reportLayout";
+import {
+  formatLongDate,
+  itemsForReport,
+  itemsInPinOrder,
+  mergeItems,
+  pinDropOrder,
+  pinsWithoutPhotos,
+  withPinPhotos,
+} from "@/lib/ca/reportLayout";
+import { syncItemsWithActionItems } from "@/lib/ca/status";
+import { useCaActionItems } from "@/hooks/ca/useCaActionItems";
 import { caNavigate, caProjectPath, caReportPrintPath } from "@/lib/ca/routes";
 import { deleteCaReport, issueCaReport } from "@/services/ca/reportService";
 import type { CaReportContent } from "@/types/ca";
@@ -49,8 +59,11 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
     reportList.loaded && reportList.serverReachable ? new Set(reportList.reports.map((x) => x.id)) : undefined;
   // This report's photos, older photos that belong to no report, and photos of deleted reports.
   const photos = photosAvailableToReport(allPhotos, reportId, knownReportIds);
-  const { pins } = useCaPins(projectNumber);
+  const { pins: projectPins } = useCaPins(projectNumber);
   const { drawings } = useCaDrawings(projectNumber);
+  const actionItems = useCaActionItems(projectNumber);
+  // Only the pins dropped in this report: photos at other reports' pins are unpinned here.
+  const pins = pinsOfReport(projectPins, { reportId, photos: allPhotos, items: r.content?.items });
 
   const numbers = numberPins(pins);
   const pinNames = pinNameMap(pins, numbers);
@@ -190,6 +203,12 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
         projectNumber={projectNumber}
         reportId={reportId}
         reportNumber={r.report?.reportNumber ?? null}
+        actionItems={actionItems}
+        syncStatuses={itemStatusesFollowActionItems({
+          serverState: r.serverState,
+          state,
+          hasLocalEdits: r.syncState !== "synced",
+        })}
       />
 
       {latestRevision === null && <DeleteDraft onDelete={remove} />}
@@ -210,6 +229,8 @@ function EditorBody({
   projectNumber,
   reportId,
   reportNumber,
+  actionItems,
+  syncStatuses,
 }: {
   initial: CaReportContent;
   onSave: (content: CaReportContent) => Promise<void>;
@@ -223,6 +244,12 @@ function EditorBody({
   reportId: string;
   reportNumber: string | null;
   pinNames: Map<string, string>;
+  actionItems: ReturnType<typeof useCaActionItems>;
+  /**
+   * Keep item statuses in step with their pins' action items. Off for an
+   * issued report: it is a snapshot, and changes only when the engineer edits it.
+   */
+  syncStatuses: boolean;
 }) {
   const [content, setContent] = useState(initial);
   const pending = useRef<CaReportContent | null>(null);
@@ -266,9 +293,48 @@ function EditorBody({
     }, SAVE_DELAY_MS);
   }
 
+  // Items follow their pins' action items: flagged → Deficient, closed →
+  // Corrected (with the date). Saved like any edit, so it syncs offline-first.
+  const changeRef = useRef(change);
+  const forPinRef = useRef(actionItems.forPin);
+  const reportPhotos = photos.filter((p) => p.reportId === reportId);
+  const reportPhotosRef = useRef(reportPhotos);
+  useEffect(() => {
+    changeRef.current = change;
+    forPinRef.current = actionItems.forPin;
+    reportPhotosRef.current = reportPhotos;
+  });
+
+  // Photos taken at an observation's pin join its item on their own (the
+  // engineer can still remove, add and reorder them). Not on an issued report.
+  const pinPhotosKey =
+    reportPhotos.map((p) => `${p.id}:${p.pinId ?? ""}`).join("|") + "#" + content.items.map((i) => i.pinId ?? "").join("|");
+  useEffect(() => {
+    if (!syncStatuses) return;
+    void Promise.resolve().then(() => {
+      const current = latest.current;
+      const items = withPinPhotos(current.items, reportPhotosRef.current, photoIdsInReport(current));
+      if (items !== current.items) changeRef.current({ ...current, items });
+    });
+  }, [pinPhotosKey, syncStatuses]);
+  const actionItemsKey = actionItems.actionItems
+    .map((i) => `${i.pinId}:${i.status}:${i.closedAt ?? ""}:${i.clientUpdatedAt}`)
+    .join("|");
+  const { loaded: actionItemsLoaded, serverLoaded: actionItemsComplete } = actionItems;
+  useEffect(() => {
+    if (!syncStatuses || !actionItemsLoaded) return;
+    void Promise.resolve().then(() => {
+      const current = latest.current;
+      const items = syncItemsWithActionItems(current.items, forPinRef.current, { complete: actionItemsComplete });
+      if (items !== current.items) changeRef.current({ ...current, items });
+    });
+  }, [actionItemsKey, actionItemsLoaded, actionItemsComplete, syncStatuses]);
+
   // Photos taken in this report's Capture step that are not in the report yet.
   const used = photoIdsInReport(content);
-  const unplaced = photos.filter((p) => p.reportId === reportId && !used.has(p.id));
+  // Photos the engineer took out of an observation stay out (they can be added again from the panel).
+  const excluded = new Set(content.items.flatMap((i) => i.excludedPhotoIds ?? []));
+  const unplaced = photos.filter((p) => p.reportId === reportId && !used.has(p.id) && !excluded.has(p.id));
   // Pins dropped in this report with only a note: observations without photos.
   const notePins = pinsWithoutPhotos({
     pins,
@@ -277,12 +343,17 @@ function EditorBody({
     items: content.items,
   });
   function addUnplaced() {
-    const added = [
-      ...itemsFromPhotos({ photos: unplaced, pins, pinNames, newId: newCaItemId }),
-      ...itemsFromPins({ pins: notePins, pinNames, newId: newCaItemId }),
-    ];
-    change({ ...content, items: [...content.items, ...added] });
+    const added = syncItemsWithActionItems(
+      itemsForReport({ photos: unplaced, pins, notePins, pinNames, newId: newCaItemId }),
+      actionItems.forPin,
+    );
+    change({ ...content, items: mergeItems(content.items, added, pinOrder) });
   }
+  // Observations follow pin numbers. A draft that isn't (items added before
+  // this rule, or moved by hand) can be put back in pin order in one step.
+  const pinOrder = pinDropOrder(pins);
+  const ordered = itemsInPinOrder(content.items, pinOrder);
+  const outOfOrder = ordered !== content.items;
   const notInReport = [
     unplaced.length > 0 && `${unplaced.length} photo${unplaced.length === 1 ? "" : "s"}`,
     notePins.length > 0 && `${notePins.length} pin note${notePins.length === 1 ? "" : "s"}`,
@@ -311,6 +382,24 @@ function EditorBody({
           </Text>
           <Button colorPalette="brand" size="lg" onClick={addUnplaced}>
             <LuImagePlus /> Add to report
+          </Button>
+        </HStack>
+      )}
+      {outOfOrder && (
+        <HStack
+          gap="3"
+          justify="space-between"
+          wrap="wrap"
+          bg="bg.muted"
+          borderRadius="md"
+          px="4"
+          py="3"
+          data-print="hide"
+          data-testid="ca-items-out-of-order"
+        >
+          <Text fontWeight="medium">Observations are not in pin order.</Text>
+          <Button variant="outline" size="lg" onClick={() => change({ ...content, items: ordered })}>
+            <LuArrowDownUp /> Put in pin order
           </Button>
         </HStack>
       )}

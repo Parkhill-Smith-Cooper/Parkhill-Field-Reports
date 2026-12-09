@@ -101,6 +101,11 @@ reference; this is the short list of things that are easy to get wrong.
 - **Print fidelity:** `src/components/ca/report/caReport.css` is a scoped port
   of the template. Keep photo rows (`photoRows`) unbreakable, lone photos in
   the left column, two empty boxes for no photos, and `object-fit: contain`.
+- **Pages:** the report is shown as the Letter pages it prints on. Breaks
+  come from a print-mode copy measured in a hidden frame
+  (`src/lib/ca/pagination.ts`) and are forced in print. Anything that can
+  start a page carries `pageBlock(...)` with a `brk(...)` slot before it;
+  a new section needs both.
 - **Next 16:** use `await connection()` instead of `export const dynamic`.
   Route `params` are Promises. A "use client" module's exported constants
   can't be read as values by server components, and page files can only

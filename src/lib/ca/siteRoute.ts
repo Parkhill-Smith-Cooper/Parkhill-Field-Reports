@@ -15,7 +15,7 @@
  * docs/ca-positioning-research.md.
  */
 
-import { isPlaced } from "./pins";
+import { isPlaced, timeAtPin } from "./pins";
 
 type RoutePin = {
   id: string;
@@ -49,14 +49,6 @@ export function localDay(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** When the engineer was at `pin` for this photo: the photo time, but never before the pin existed. */
-function timeAtPin(photo: RoutePhoto, pin: RoutePin): string {
-  if (!pin.createdAt) return photo.takenAt;
-  const taken = Date.parse(photo.takenAt);
-  const created = Date.parse(pin.createdAt);
-  return Number.isNaN(taken) || taken < created ? new Date(created).toISOString() : photo.takenAt;
 }
 
 /** Days on which photos were taken at pins on this drawing, newest first. */

@@ -32,8 +32,9 @@ import {
 } from "@/lib/ca/captureSheets";
 import { groupPhotosByPin, NO_PIN_GROUP } from "@/lib/ca/photoGroups";
 import { isReportSheet } from "@/lib/ca/sheetDisciplines";
-import { isPlaced, numberPins, pinNameMap } from "@/lib/ca/pins";
+import { isPlaced, numberPins, pinNameMap, pinsOfReport } from "@/lib/ca/pins";
 import { isLinkedToCaApp } from "@/lib/ca/projectLink";
+import { withoutPhotos } from "@/lib/ca/reportContent";
 import { photosOfReport } from "@/lib/ca/reportPhotos";
 import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
@@ -78,7 +79,9 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const sheets = useReportSheets(projectNumber, reportId);
   const { drawings, loaded: drawingsLoaded, refresh: refreshDrawings, addedMany } = sheets.drawingsHook;
   const { sheetSets, choices, online, prepare, preparing, failed } = sheets;
-  const { pins, dropPin, addPoint, editPin, deletePin } = useCaPins(projectNumber);
+  const { pins: projectPins, dropPin, addPoint, editPin, deletePin } = useCaPins(projectNumber);
+  // Only the pins dropped in this report: other reports' pins are not shown here.
+  const pins = pinsOfReport(projectPins, { reportId, photos: allPhotos, items: sheets.report.content?.items });
   const actionItems = useCaActionItems(projectNumber);
   const team = useCaTeam(projectNumber);
   const linked = isLinkedToCaApp(project);
@@ -214,6 +217,25 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
     }
     saveTabs(next);
     setRemoveId(null);
+  }
+
+  /**
+   * Deletes a pin (after the pin sheet confirmed). Its photos are either kept
+   * in the report without a pin (Unsorted, at the end) or deleted too, and
+   * then taken out of this report's draft.
+   */
+  async function removePin(pinId: string, withPhotos: boolean) {
+    const at = photos.filter((p) => p.pinId === pinId);
+    await deletePin(pinId);
+    for (const photo of at) {
+      if (withPhotos) await deletePhoto(photo.id);
+      else await editPhoto(photo.id, { pinId: undefined });
+    }
+    const content = report.content;
+    if (withPhotos && content) {
+      const next = withoutPhotos(content, new Set(at.map((p) => p.id)));
+      if (next !== content) await report.save(next);
+    }
   }
 
   /** "+ Sheet": opens the sheet search; the sheet chosen there becomes a tab. */
@@ -581,7 +603,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         photos={photos}
         onClose={() => setOpenPinId(null)}
         onSave={(patch) => editPin(openPin!.id, patch)}
-        onDelete={() => deletePin(openPin!.id)}
+        onDelete={(withPhotos) => removePin(openPin!.id, withPhotos)}
         onOpenPhoto={(p) => setOpenPhotoId(p.id)}
         onPlace={
           openPin && !isPlaced(openPin) && drawing && !drawing.unrendered

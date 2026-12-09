@@ -448,6 +448,21 @@ describe("action items", () => {
     expect(sent.deleted).toBeUndefined();
   });
 
+  it("records when it was closed, keeps that while closed, and sends it", async () => {
+    const server = fakeServer();
+    const pin = { id: "capin_c", reportId: "carep_1" };
+    expect(await saveActionItem(PROJECT, pin, { deleted: false })).not.toHaveProperty("closedAt");
+    const closed = await saveActionItem(PROJECT, pin, { status: "closed" });
+    expect(closed.closedAt).toBe(closed.clientUpdatedAt);
+    const edited = await saveActionItem(PROJECT, pin, { dueDate: "2026-12-31" });
+    expect(edited.closedAt).toBe(closed.closedAt);
+
+    await createSyncEngine({ transport: server.transport, isOnline: () => true }).syncNow();
+    expect(server.actionItems.get("caai_capin_c")).toMatchObject({ status: "closed", closedAt: closed.closedAt });
+
+    expect(await saveActionItem(PROJECT, pin, { status: "open" })).not.toHaveProperty("closedAt");
+  });
+
   it("mirrors the server's copy (e.g. closed in the CA app) without queuing it, but never over an unsynced edit", async () => {
     const pin = { id: "capin_y", reportId: "carep_1" };
     const local = await saveActionItem(PROJECT, pin, { deleted: false });

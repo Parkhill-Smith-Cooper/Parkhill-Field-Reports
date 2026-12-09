@@ -5,7 +5,7 @@ import type { CaActionItem, CaTeamMember } from "@/types/ca";
 
 export type ActionItemBody = Pick<
   CaActionItem,
-  "pinId" | "reportId" | "status" | "assignees" | "dueDate" | "createdAt" | "clientUpdatedAt" | "deleted"
+  "pinId" | "reportId" | "status" | "assignees" | "dueDate" | "closedAt" | "createdAt" | "clientUpdatedAt" | "deleted"
 >;
 
 const base = (projectNumber: string) => `/api/ca/projects/${encodeURIComponent(projectNumber)}/action-items`;

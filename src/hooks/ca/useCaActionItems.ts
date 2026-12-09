@@ -41,6 +41,7 @@ export function useCaActionItems(projectNumber: string) {
   const [local, setLocal] = useState<LocalActionItem[]>([]);
   const [server, setServer] = useState<ServerActionItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [serverLoaded, setServerLoaded] = useState(false);
 
   const readLocal = useCallback(
     () =>
@@ -60,6 +61,7 @@ export function useCaActionItems(projectNumber: string) {
         async (fetched) => {
           const items = fetched.map(toServerShape);
           setServer(items);
+          setServerLoaded(true);
           try {
             if ((await mirrorServerActionItems(projectNumber, items)) > 0) await readLocal();
           } catch {
@@ -120,7 +122,10 @@ export function useCaActionItems(projectNumber: string) {
 
   return {
     actionItems,
+    /** This device's copies have been read. */
     loaded,
+    /** The server's list has been read at least once (so an item missing from `actionItems` is really off). */
+    serverLoaded,
     /** The pin's action item, if it is flagged. */
     forPin: (pinId: string) => byPin.get(pinId),
     /** Switches the pin's action item on (Open, or as it was) or off. */

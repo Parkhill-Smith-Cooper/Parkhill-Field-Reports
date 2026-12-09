@@ -76,7 +76,7 @@ export function buildRevision(input: {
   dateIssued: Date;
   /** photoId → file path, for photos that exist in storage. */
   photoPaths: Record<string, string>;
-  /** The Photo Locations pages to freeze (see `buildReportLocations`). */
+  /** The observations' locations to freeze (see `buildReportLocations`). */
   locations?: CaReportLocation[];
 }): CaReportRevision {
   const { report, issuedBy, dateIssued } = input;

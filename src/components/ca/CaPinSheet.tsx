@@ -56,7 +56,8 @@ export function CaPinSheet(props: {
   photos: CaPhotoView[];
   onClose: () => void;
   onSave: (patch: { label: string; note: string }) => Promise<unknown>;
-  onDelete: () => Promise<unknown>;
+  /** `withPhotos`: delete the pin's photos too; otherwise they stay in the report, unpinned. */
+  onDelete: (withPhotos: boolean) => Promise<unknown>;
   onOpenPhoto: (photo: CaPhotoView) => void;
   /** Location points only: start placing it on the drawing shown. Absent when there is no drawing. */
   onPlace?: () => void;
@@ -261,15 +262,49 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
 
           <Box pt="2">
             {confirmDelete ? (
-              <Stack gap="2" borderWidth="1px" borderColor="border.error" borderRadius="md" p="3">
-                <Text>Delete this {noun}? Its photos stay in the project, unpinned.</Text>
-                <HStack justify="flex-end">
+              <Stack gap="3" borderWidth="1px" borderColor="border.error" borderRadius="md" p="3" data-testid="ca-pin-delete-confirm">
+                {here.length === 0 ? (
+                  <Text fontWeight="medium">Delete this {noun}?</Text>
+                ) : (
+                  <Stack gap="1">
+                    <Text fontWeight="medium">
+                      Delete this {noun} and its {here.length === 1 ? "photo" : `${here.length} photos`}?
+                    </Text>
+                    <Text fontSize="sm" color="fg.muted">
+                      Keep {here.length === 1 ? "it" : "them"} in the report without a pin (listed at the end, under
+                      Unsorted), or delete {here.length === 1 ? "it" : "them"} too. Reports already issued keep their copy.
+                    </Text>
+                  </Stack>
+                )}
+                <HStack justify="flex-end" wrap="wrap">
                   <Button variant="ghost" size="lg" onClick={() => setConfirmDelete(false)}>
                     Keep {noun}
                   </Button>
-                  <Button colorPalette="red" size="lg" loading={saving} onClick={() => run(onDelete, `Could not delete the ${noun}`, true)}>
-                    Delete {noun}
-                  </Button>
+                  {here.length === 0 ? (
+                    <Button colorPalette="red" size="lg" loading={saving} onClick={() => run(() => onDelete(false), `Could not delete the ${noun}`, true)}>
+                      Delete {noun}
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="outline"
+                        colorPalette="red"
+                        size="lg"
+                        loading={saving}
+                        onClick={() => run(() => onDelete(false), `Could not delete the ${noun}`, true)}
+                      >
+                        Delete {noun}, keep {here.length === 1 ? "photo" : "photos"}
+                      </Button>
+                      <Button
+                        colorPalette="red"
+                        size="lg"
+                        loading={saving}
+                        onClick={() => run(() => onDelete(true), `Could not delete the ${noun}`, true)}
+                      >
+                        Delete {noun} and {here.length === 1 ? "photo" : "photos"}
+                      </Button>
+                    </>
+                  )}
                 </HStack>
               </Stack>
             ) : (

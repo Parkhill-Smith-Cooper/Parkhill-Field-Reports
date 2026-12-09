@@ -1,6 +1,6 @@
 "use client";
 
-import { laterThan, normalizeAssignees } from "@/lib/ca/actionItems";
+import { laterThan, normalizeAssignees, withClosedAt } from "@/lib/ca/actionItems";
 import { actionItemIdForPin } from "@/lib/ca/ids";
 import type { CaTeamMember } from "@/types/ca";
 
@@ -81,6 +81,8 @@ export async function saveActionItem(
   };
   // Switched on: no tombstone flag at all, as on an item never switched off.
   if (!updated.deleted) delete updated.deleted;
+  Object.assign(updated, withClosedAt(base, updated, updated.clientUpdatedAt));
+  if (!updated.closedAt) delete updated.closedAt;
   await writeAndQueue(updated);
   if (!existing) void requestPersistentStorage();
   return updated;

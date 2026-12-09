@@ -223,6 +223,7 @@ export function createSyncEngine(deps: {
       status: item.status,
       assignees: item.assignees,
       dueDate: item.dueDate,
+      ...(item.closedAt ? { closedAt: item.closedAt } : {}),
       createdAt: item.createdAt,
       clientUpdatedAt: item.clientUpdatedAt,
       ...(item.deleted ? { deleted: true } : {}),

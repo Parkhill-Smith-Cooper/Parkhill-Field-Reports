@@ -1,10 +1,12 @@
-import type { CaItemPhoto, CaReportContent, CaReportLocation } from "@/types/ca";
+import type { CaItemPhoto, CaReportContent, CaReportItem, CaReportLocation } from "@/types/ca";
 
 import { isPlaced, numberPins, pinName } from "./pins";
 
 /**
- * The report's "Photo Locations" pages. Pure, so the browser (draft preview
- * and editor) and the server (freezing a revision) build them the same way.
+ * Where the report's observations were made: each item shows its pin's
+ * floor plan in its top-right corner (`itemLocation`). Pure, so the browser
+ * (draft preview and editor) and the server (freezing a revision) build them
+ * the same way.
  */
 
 type LocPhoto = { id: string; caption: string; pinId?: string; deleted?: boolean };
@@ -22,12 +24,12 @@ type LocDrawing = {
 };
 
 /**
- * One section per pin that the report's observation-item photos were taken
- * at, in the order the pins first appear in the report. A photo shows once,
- * with its caption from the report (or the photo's own caption when the
- * report's is blank). Photos with no pin, a deleted pin, a location point
- * not placed on a drawing, or that are not known yet are left out: they have
- * no location to show.
+ * One location per pin the report's observation items were made at (the
+ * item's own pin) or their photos were taken at, in the order the pins first
+ * appear in the report. A photo shows once, with its caption from the report
+ * (or the photo's own caption when the report's is blank). Pins deleted, not
+ * placed on a drawing, or not known yet are left out: they have no location
+ * to show.
  */
 export function buildReportLocations(input: {
   content: Pick<CaReportContent, "items">;
@@ -44,6 +46,7 @@ export function buildReportLocations(input: {
   const sections = new Map<string, CaItemPhoto[]>();
   const seen = new Set<string>();
   for (const item of input.content.items) {
+    if (item.pinId && pins.has(item.pinId) && !sections.has(item.pinId)) sections.set(item.pinId, []);
     for (const used of item.photos) {
       if (seen.has(used.photoId)) continue;
       const photo = photos.get(used.photoId);
@@ -74,6 +77,25 @@ export function buildReportLocations(input: {
       photos: list,
     };
   });
+}
+
+/**
+ * The location an item shows: its own pin's, else that of the first of its
+ * photos taken at a pin (items started from photos before items kept their pin).
+ */
+export function itemLocation(
+  item: Pick<CaReportItem, "pinId" | "photos">,
+  locations: CaReportLocation[],
+): CaReportLocation | undefined {
+  if (item.pinId) {
+    const own = locations.find((l) => l.pinId === item.pinId);
+    if (own) return own;
+  }
+  for (const photo of item.photos) {
+    const at = locations.find((l) => l.photos.some((p) => p.photoId === photo.photoId));
+    if (at) return at;
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------------------

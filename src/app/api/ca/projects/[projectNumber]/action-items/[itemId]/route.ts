@@ -26,7 +26,7 @@ type Params = { params: Promise<{ projectNumber: string; itemId: string }> };
 
 type Body = Pick<
   CaActionItem,
-  "pinId" | "reportId" | "status" | "assignees" | "dueDate" | "createdAt" | "clientUpdatedAt" | "deleted"
+  "pinId" | "reportId" | "status" | "assignees" | "dueDate" | "closedAt" | "createdAt" | "clientUpdatedAt" | "deleted"
 >;
 
 export async function PUT(request: Request, { params }: Params) {
@@ -61,6 +61,8 @@ export async function PUT(request: Request, { params }: Params) {
       status: b.status,
       assignees: normalizeAssignees(b.assignees),
       dueDate: b.dueDate,
+      // Only while closed: reopening drops it.
+      ...(b.status === "closed" && b.closedAt ? { closedAt: b.closedAt } : {}),
       createdAt: b.createdAt,
       createdBy: user,
       updatedBy: user,
