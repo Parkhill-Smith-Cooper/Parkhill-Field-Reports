@@ -267,7 +267,17 @@ export function CaActionItemEditor(props: {
             value={value.dueDate}
             onChange={(e) => onChange({ ...value, dueDate: e.target.value })}
             data-testid="ca-action-item-due"
+            flex="1"
+            w="full"
+            minW="10rem"
             maxW="15rem"
+            // iOS Safari collapses an empty date input to a tiny box and
+            // centres its value; give it a full-height, left-aligned field.
+            css={{
+              WebkitAppearance: "none",
+              appearance: "none",
+              "&::-webkit-date-and-time-value": { textAlign: "left", minHeight: "1.5em" },
+            }}
           />
           {value.dueDate && (
             <Button variant="ghost" size="lg" onClick={() => onChange({ ...value, dueDate: "" })}>

@@ -23,6 +23,18 @@ const noopSubscribe = () => () => {};
  *
  * Every photo is saved on the device immediately and synced later.
  */
+const tileProps = {
+  minH: "72px",
+  h: "auto",
+  py: "2",
+  px: { base: "2", sm: "4" },
+  flexDirection: "column",
+  gap: "1",
+  whiteSpace: { base: "normal", sm: "nowrap" },
+  textAlign: "center",
+  lineHeight: { base: "1.15", sm: "inherit" },
+} as const;
+
 export function CaCaptureBar({
   projectNumber,
   pinId,
@@ -110,13 +122,12 @@ export function CaCaptureBar({
         onChange={onInput}
       />
 
+      {/* On a phone the labels wrap ("Choose / photos") rather than crowd the tile. */}
       <SimpleGrid columns={{ base: canRapid ? 3 : 2 }} gap={{ base: 2, md: 3 }} data-print="hide">
         <Button
           colorPalette="brand"
           size="xl"
-          minH="72px"
-          flexDirection="column"
-          gap="1"
+          {...tileProps}
           loading={saving > 0}
           onClick={() => cameraInput.current?.click()}
         >
@@ -126,9 +137,7 @@ export function CaCaptureBar({
         <Button
           variant="outline"
           size="xl"
-          minH="72px"
-          flexDirection="column"
-          gap="1"
+          {...tileProps}
           borderWidth="2px"
           onClick={() => libraryInput.current?.click()}
         >
@@ -139,9 +148,7 @@ export function CaCaptureBar({
           <Button
             variant="outline"
             size="xl"
-            minH="72px"
-            flexDirection="column"
-            gap="1"
+            {...tileProps}
             borderWidth="2px"
             onClick={() => setRapidOpen(true)}
           >

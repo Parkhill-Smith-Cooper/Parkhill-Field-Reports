@@ -188,14 +188,15 @@ function DisciplineSection({
         {onStart && (
           <Button
             colorPalette="brand"
-            size="lg"
+            size="sm"
+            flexShrink={0}
             onClick={onStart}
             loading={starting}
             disabled={disabled && !starting}
             data-print="hide"
             aria-label={`Start a new ${title} report`}
           >
-            <LuPlus /> Start new report
+            <LuPlus /> New Report
           </Button>
         )}
       </HStack>

@@ -71,7 +71,7 @@ Report – Template.html* (report format).
 ```
 Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports grouped by discipline
                 │                                 Architecture · Civil · MP · Electrical · Structural
-   "Field Reports ⌄" switcher                       └─ "Start new report" ─▶ report (a draft at once)
+   "Field Reports ⌄" switcher                       └─ "New Report" ─▶ report (a draft at once)
                 └─▶ /projects  (CX, unchanged)           ├─ Capture     floor plans + pins, this report's photos
                                                           ├─ Report      editor ▸ print / issued revisions
                                                           └─ Site Route  route from pins + photo times; Start Tracking (placeholder)
@@ -105,7 +105,7 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
   drawings are uploaded. Mock mode offers labelled sample projects.
 - **Reports by discipline.** A project's reports are grouped under
   Architecture, Civil, MP, Electrical and Structural (all the same report for
-  now). Each group's **Start new report** saves a draft on the device at once,
+  now). Each group's **New Report** saves a draft on the device at once,
   with the discipline and the engineer's name, so leaving by accident loses
   nothing. Each row shows "Started by …" and when it was last edited.
 - **Photos.** Take photo (phone camera), choose photos (library,
