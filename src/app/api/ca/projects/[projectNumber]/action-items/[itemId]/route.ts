@@ -2,13 +2,15 @@ import { after } from "next/server";
 
 import { apiError } from "@/lib/apiResponse";
 import { normalizeAssignees } from "@/lib/ca/actionItems";
+import { notifyNewAssigneesSafely } from "@/lib/ca/actionItemNotify";
 import { pushActionItemSafely } from "@/lib/ca/actionItemSync";
 import { caRoute, projectParam } from "@/lib/ca/apiRoute";
 import { actionItemIdForPin } from "@/lib/ca/ids";
 import { validateActionItem } from "@/lib/ca/validation";
-import { currentUser } from "@/lib/currentUser";
+import { currentUser, currentUserName } from "@/lib/currentUser";
+import { publicOrigin } from "@/lib/publicOrigin";
 import { isValidGeneratedId } from "@/lib/validation";
-import { caActionItemSyncDeps, getCaRepository } from "@/repositories/ca";
+import { caActionItemNotifyDeps, caActionItemSyncDeps, getCaRepository } from "@/repositories/ca";
 import type { CaActionItem } from "@/types/ca";
 
 /**
@@ -19,7 +21,8 @@ import type { CaActionItem } from "@/types/ca";
  * action item however many devices flag it. The newer `clientUpdatedAt`
  * wins. Switching it off is a `deleted: true` edit. The CA app link (`ccr`)
  * is never taken from the body. On a project linked to the CA app, the item
- * is sent there after the response.
+ * is sent there after the response (and the CA app emails its new
+ * assignees); otherwise Field Reports emails them itself.
  */
 
 type Params = { params: Promise<{ projectNumber: string; itemId: string }> };
@@ -71,6 +74,8 @@ export async function PUT(request: Request, { params }: Params) {
     });
     if (actionItem.clientUpdatedAt !== before?.clientUpdatedAt) {
       after(() => pushActionItemSafely(caActionItemSyncDeps, p.projectNumber, itemId));
+      const notice = { assignedBy: await currentUserName(), origin: publicOrigin(request) };
+      after(() => notifyNewAssigneesSafely(caActionItemNotifyDeps, before, actionItem, notice));
     }
     return Response.json({ actionItem });
   });

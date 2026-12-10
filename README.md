@@ -346,6 +346,14 @@ secrets). The full table is in
 - `CA_ACTION_ITEM_SINK` (default `ca-app` in azure mode, `mock` in mock mode)
   chooses where action items on projects linked to the CA app are mirrored:
   ccr's Action Items module, both ways (docs §5), or `none`.
+- `CA_EMAIL_MODE` (default `log` in mock mode; in azure mode `smtp` when
+  `SMTP_HOST` is set, else `none`) chooses how people newly assigned to an
+  action item are emailed, in Parkhill's branded template (the CA app's).
+  `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`
+  are the CA app's SMTP settings. Field Reports emails only for items that
+  stay in Field Reports (hand-entered projects, or `CA_ACTION_ITEM_SINK=none`):
+  the CA app emails the assignees of items mirrored to it. `log` writes the
+  subject and recipients to the console and mails nobody.
 - `CA_DIRECTORY_SOURCE` (default `graph` in azure mode, `mock` in mock mode)
   chooses where an action item's "Assigned to" field finds people as you type
   a name or email: `graph` searches Microsoft Entra ID (enabled member

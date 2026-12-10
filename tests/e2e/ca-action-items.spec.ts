@@ -114,6 +114,42 @@ test("flag an observation in the pin sheet, track it on the Action Items tab, cl
   await expect(page.getByTestId("ca-location-point-action-item")).toContainText("Closed");
 });
 
+test("on a linked project only the CA app team can be assigned, shown with their disciplines", async ({ page }, info) => {
+  const project = num("AITEAM", info.project.name);
+  await createCaProject(page.request, project, "Action items"); // linked to the (mock) CA app
+  await startCaReport(page, project);
+
+  const sheet = await addPointWithPhoto(page, "Electrical room");
+  await sheet.getByTestId("ca-pin-action-item-switch").click();
+  const editor = sheet.getByTestId("ca-action-item-editor");
+  const assignees = editor.getByTestId("ca-action-item-assignees");
+  const input = editor.getByTestId("ca-action-item-assignee-input");
+  const options = editor.getByTestId("ca-action-item-assignee-option");
+  await expect(assignees).toHaveText("Sample Coordinator · PC");
+
+  // The whole team (but the PC, already assigned) is listed as soon as the field is focused.
+  await input.focus();
+  await expect(options).toHaveCount(3);
+  await expect(options.filter({ hasText: "Sample Architect" })).toContainText("Sample Architect · Architecture");
+  await expect(options.filter({ hasText: "Sample Engineer" })).toContainText("Sample Engineer · Mechanical / Plumbing");
+  await expect(options.filter({ hasText: "Sample Contractor" })).toContainText("Sample Contractor · Contractor");
+  await options.filter({ hasText: "Sample Engineer" }).click();
+  await expect(assignees).toContainText("Sample Engineer · Mechanical / Plumbing");
+
+  // Nobody outside the team: not from the directory, not typed in.
+  await input.fill("nobody-here@example.com");
+  await expect(options).toHaveCount(0);
+  await expect(editor.getByTestId("ca-action-item-assignee-add")).toBeDisabled();
+  await input.press("Enter");
+  await expect(assignees).not.toContainText("nobody-here@example.com");
+  await input.fill("");
+
+  await sheet.getByRole("button", { name: "Save location point" }).click();
+  await expect
+    .poll(async () => (await serverActionItems(page.request, project))[0]?.assignees, { timeout: 30_000 })
+    .toEqual(["coordinator@example.com", "engineer@example.com"]);
+});
+
 test("a flagged observation is Deficient in the report (with the notice); closed, it is Corrected with the date", async ({ page }, info) => {
   const project = num("AIREP", info.project.name);
   await createCaProject(page.request, project, "Action items", "manual");

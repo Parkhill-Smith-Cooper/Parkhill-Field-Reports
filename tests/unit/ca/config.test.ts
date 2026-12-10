@@ -35,6 +35,39 @@ describe("CA config", () => {
     expect(caConfig.drawingSource).toBe("ca-app");
   });
 
+  it("mails only through the console in mock mode, and by SMTP only once it is set up", () => {
+    vi.stubEnv("CA_EMAIL_MODE", "");
+    vi.stubEnv("SMTP_HOST", "smtp.example.com");
+    vi.stubEnv("CA_DATA_MODE", "mock");
+    expect(caConfig.emailMode).toBe("log");
+    vi.stubEnv("CA_DATA_MODE", "azure");
+    expect(caConfig.emailMode).toBe("smtp");
+    vi.stubEnv("SMTP_HOST", "");
+    expect(caConfig.emailMode).toBe("none");
+    vi.stubEnv("CA_EMAIL_MODE", "smtp");
+    expect(caConfig.emailMode).toBe("smtp");
+    expect(() => caConfig.smtp).toThrow(/SMTP_HOST/);
+    vi.stubEnv("CA_EMAIL_MODE", "email");
+    expect(() => caConfig.emailMode).toThrow(/CA_EMAIL_MODE/);
+  });
+
+  it("reads the SMTP settings, with port 587 by default", () => {
+    vi.stubEnv("SMTP_HOST", "smtp.example.com");
+    vi.stubEnv("SMTP_PORT", "");
+    vi.stubEnv("SMTP_USER", "user");
+    vi.stubEnv("SMTP_PASS", "pass");
+    vi.stubEnv("SMTP_FROM", "Field Reports <no-reply@example.com>");
+    expect(caConfig.smtp).toEqual({
+      host: "smtp.example.com",
+      port: 587,
+      user: "user",
+      pass: "pass",
+      from: "Field Reports <no-reply@example.com>",
+    });
+    vi.stubEnv("SMTP_PORT", "twenty");
+    expect(() => caConfig.smtp).toThrow(/SMTP_PORT/);
+  });
+
   it("mock mode has no fallback project source by default", () => {
     vi.stubEnv("CA_DATA_MODE", "mock");
     vi.stubEnv("CA_PROJECT_FALLBACK_SOURCE", "");

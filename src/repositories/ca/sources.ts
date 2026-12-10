@@ -447,10 +447,10 @@ ${roomSvg}
 
 /** MOCK team, offered on every linked project. Not real people. */
 const MOCK_TEAM: CaTeamMember[] = [
-  { name: "Sample Architect", email: "architect@example.com" },
-  { name: "Sample Coordinator", email: "coordinator@example.com", projectCoordinator: true },
-  { name: "Sample Contractor", email: "contractor@example.com" },
-  { name: "Sample Engineer", email: "engineer@example.com" },
+  { name: "Sample Architect", email: "architect@example.com", role: "Arch", discipline: "Architecture" },
+  { name: "Sample Coordinator", email: "coordinator@example.com", projectCoordinator: true, role: "PC", discipline: "Project Coordinator" },
+  { name: "Sample Contractor", email: "contractor@example.com", role: "Contractor" },
+  { name: "Sample Engineer", email: "engineer@example.com", role: "MP", discipline: "Mechanical / Plumbing" },
 ];
 
 type MockCcrItem = CcrActionItemState & { title: string; comments: string };

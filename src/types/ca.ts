@@ -401,9 +401,16 @@ export type CaActionItem = {
 /**
  * A CA app team member, offered when assigning an action item.
  * `projectCoordinator`: holds the project's PC seat, as ccr says (never
- * inferred here); assigned first on a new item.
+ * inferred here); assigned first on a new item. `role` and `discipline` are
+ * the CA app roster's, as stored there (shown by `teamDiscipline`).
  */
-export type CaTeamMember = { name: string; email: string; projectCoordinator?: boolean };
+export type CaTeamMember = {
+  name: string;
+  email: string;
+  projectCoordinator?: boolean;
+  role?: string;
+  discipline?: string;
+};
 
 // ---------------------------------------------------------------------------
 // Field Observation Report

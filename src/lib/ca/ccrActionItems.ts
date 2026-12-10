@@ -77,7 +77,7 @@ export function mapCcrActionItem(body: unknown): CcrActionItemState {
  * Maps ccr's team list; members without an email cannot be assigned and are
  * left out. ccr marks its PC seat holder `projectCoordinator: true`; at most
  * one member keeps the mark (the first), and an older ccr that does not send
- * it simply has none.
+ * it simply has none. The roster's `role` and `discipline` are kept when sent.
  */
 export function mapCcrTeam(body: unknown): CaTeamMember[] {
   if (!Array.isArray(body)) throw new Error("The CA application returned an unexpected team list.");
@@ -94,6 +94,10 @@ export function mapCcrTeam(body: unknown): CaTeamMember[] {
       member.projectCoordinator = true;
       pcFound = true;
     }
+    const role = text(raw.role, 100);
+    const discipline = text(raw.discipline, 100);
+    if (role) member.role = role;
+    if (discipline) member.discipline = discipline;
     team.push(member);
   }
   return team.sort((a, b) => a.name.localeCompare(b.name));

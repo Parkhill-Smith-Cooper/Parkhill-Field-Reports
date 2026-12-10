@@ -19,6 +19,7 @@ import "server-only";
  * | `CA_SHEET_NAMING`   | `openai` · `mock` · `none`    | `openai` when `OPENAI_API_KEY` is set, else `none` |
  * | `CA_WEATHER_SOURCE` | `nws` · `mock` · `none`       | `nws`                                    |
  * | `CA_DIRECTORY_SOURCE` | `graph` · `mock` · `none`   | `mock` in mock mode, else `graph`        |
+ * | `CA_EMAIL_MODE`     | `smtp` · `log` · `none`       | `log` in mock mode, else `smtp` when `SMTP_HOST` is set, else `none` |
  *
  * `azure` mode never falls back to mock data. If Azure is misconfigured the
  * request fails with a message naming the missing variable, exactly as CX
@@ -34,6 +35,7 @@ export type CaActionItemSinkMode = "mock" | "ca-app" | "none";
 export type CaSheetNamingMode = "openai" | "mock" | "none";
 export type CaWeatherSourceMode = "nws" | "mock" | "none";
 export type CaDirectorySourceMode = "graph" | "mock" | "none";
+export type CaEmailMode = "smtp" | "log" | "none";
 
 function readEnum<T extends string>(
   name: string,
@@ -152,6 +154,34 @@ export const caConfig = {
       ["graph", "mock", "none"],
       () => (this.dataMode === "mock" ? "mock" : "graph"),
     );
+  },
+
+  /**
+   * How email (action item assignments) goes out: by SMTP, to the console
+   * only (mock data mode's default, so development and tests never mail
+   * anyone), or not at all.
+   */
+  get emailMode(): CaEmailMode {
+    return readEnum<CaEmailMode>("CA_EMAIL_MODE", ["smtp", "log", "none"], () => {
+      if (this.dataMode === "mock") return "log";
+      return process.env.SMTP_HOST?.trim() ? "smtp" : "none";
+    });
+  },
+
+  /** The SMTP server, for `CA_EMAIL_MODE=smtp` (the CA application's settings). */
+  get smtp(): { host: string; port: number; user: string; pass: string; from: string } {
+    const rawPort = optional("SMTP_PORT", "587");
+    const port = Number(rawPort);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      throw new Error(`Invalid SMTP_PORT=${JSON.stringify(rawPort)}. Expected a port number such as 587.`);
+    }
+    return {
+      host: required("SMTP_HOST"),
+      port,
+      user: optional("SMTP_USER", ""),
+      pass: process.env.SMTP_PASS ?? "",
+      from: required("SMTP_FROM"),
+    };
   },
 
   /**

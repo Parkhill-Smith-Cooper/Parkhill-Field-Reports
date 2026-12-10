@@ -13,7 +13,9 @@ import {
 import { databaseContainer } from "@/lib/azure/cosmos";
 import { createBlobFileStore } from "@/lib/ca/files/blobFileStore";
 import { createMockFileStore } from "@/lib/ca/files/mockFileStore";
+import type { ActionItemNotifyDeps } from "@/lib/ca/actionItemNotify";
 import type { ActionItemSyncDeps } from "@/lib/ca/actionItemSync";
+import { createSmtpMailer, logMailer, type CaMailer } from "@/lib/ca/email/mailer";
 import type { DrawingSyncDeps } from "@/lib/ca/drawingSync";
 import type { SpecSyncDeps } from "@/lib/ca/specSync";
 import { env } from "@/lib/env";
@@ -187,4 +189,25 @@ export function getCaDirectorySource(): CaDirectorySource | null {
 /** What the action-item bridge (`src/lib/ca/actionItemSync.ts`) works with. */
 export function caActionItemSyncDeps(): ActionItemSyncDeps {
   return { repo: getCaRepository(), sink: getCaActionItemSink() };
+}
+
+declare global {
+  var __caSmtpMailer: CaMailer | undefined;
+}
+
+/** How email goes out (`CA_EMAIL_MODE`); `null` when it does not. One SMTP connection pool per process. */
+export function getCaMailer(): CaMailer | null {
+  switch (caConfig.emailMode) {
+    case "smtp":
+      return (globalThis.__caSmtpMailer ??= createSmtpMailer(caConfig.smtp));
+    case "log":
+      return logMailer;
+    case "none":
+      return null;
+  }
+}
+
+/** What the assignment emails (`src/lib/ca/actionItemNotify.ts`) work with. */
+export function caActionItemNotifyDeps(): ActionItemNotifyDeps {
+  return { repo: getCaRepository(), sink: getCaActionItemSink(), mailer: getCaMailer() };
 }

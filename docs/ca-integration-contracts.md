@@ -57,6 +57,7 @@ All blank placeholders are in `.env.example`. No CA setting is a secret.
 | `CA_SYNC_API_AUDIENCE` | audience of ccr's token: Field Reports' Application ID URI and/or client id (comma-separated) | as above |
 | `CA_SYNC_ALLOWED_CLIENT_ID` | client id of ccr's managed identity, the only caller accepted | as above. All three also gate ccr's action-item push (§5) |
 | `CA_ACTION_ITEM_SINK` | `mock` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app`: action items on linked projects are mirrored to ccr's Action Items module (§5). `none`: they stay in Field Reports. Tests use `mock` |
+| `CA_EMAIL_MODE` | `smtp` \| `log` \| `none` | `log` in mock mode (console only), else `smtp` when `SMTP_HOST` is set, else `none`: how assignees of action items that stay in Field Reports are emailed (§5, Assignment emails). `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` are the CA app's SMTP settings. Tests use `log` |
 | `CA_DIRECTORY_SOURCE` | `graph` \| `mock` \| `none` | `mock` in mock mode, else `graph`: action-item assignees are searched by name or email in Microsoft Entra ID (Graph `GET /users` with `$search`, enabled members only), under the managed identity, which needs the `User.Read.All` Graph application permission. Failures are logged and the editor offers the project team and typed emails. Tests use `mock` |
 | `COSMOS_CA_PROJECTS_CONTAINER` | name | `caProjects` |
 | `COSMOS_CA_CAPTURE_CONTAINER` | name | `caCapture` |
@@ -400,10 +401,10 @@ is mirrored in ccr's Action Items module, both ways:
 
 | Direction | How |
 | --- | --- |
-| Field Reports → ccr | After the device's PUT is stored, `pushActionItem` calls ccr with the app-only token (role **`FieldReports.ActionItems`**): `PUT /api/action-items/service/projects/number/{n}/items/{fieldReportsId}` creates or updates it, `DELETE` the same path when switched off. The CA app's acceptance is recorded as `ccr.syncedVersion`; until it equals the item's `clientUpdatedAt` the item is retried whenever the project's list is read (throttled like the drawing sync) |
+| Field Reports → ccr | After the device's PUT is stored, `pushActionItem` calls ccr with the app-only token (role **`FieldReports.ActionItems`**): `PUT /api/action-items/service/projects/number/{n}/items/{fieldReportsId}` creates or updates it, `DELETE` the same path when switched off. The CA app's acceptance is recorded as `ccr.syncedVersion`; until it equals the item's `clientUpdatedAt` the item is retried whenever the project's list is read (throttled like the drawing sync). Pushes of one item run one at a time. ccr answers a create that raced another push with the *other* copy (200), so an accepted answer whose status, assignees or due date differ from what was sent is sent once more (now an update); still different, the item is left waiting with `ccr.error` rather than recorded as sent |
 | ccr refuses | 409 `{message, item}` (closing by someone who is neither the creator nor the project's PC seat). Field Reports adopts ccr's state as a newer version and shows `ccr.error` |
 | ccr → Field Reports | A person changing or deleting one of these items in ccr makes ccr `POST /api/ca/integrations/ccr/action-items` (role **`FieldReports.ActionItemSync`**). Field Reports reads the item back (`GET …/items/{fieldReportsId}`) and adopts status, assignees and due date, unless it holds a newer edit not yet sent (then that edit is sent). Deleted there: switched off here |
-| Team | `GET …/team` lists `project.team` (name, email) for the assignee picker; cached on the device. ccr marks the holder of the project's PC seat `projectCoordinator: true` (its own `findTeamEmailByRole(project, "PC")`: role `PC`, not a former member); Field Reports never infers it. A new action item on a linked project starts assigned to that person, who can be removed like any assignee. A ccr without the mark gives no pre-selection |
+| Team | `GET …/team` lists `project.team` (name, email, and the roster's `role` and `discipline` when set; former members left out) for the assignee picker; cached on the device. On a linked project with a team, only the team can be assigned, shown with their discipline (the roster's, else ccr's label for the role, e.g. `MP` → "Mechanical / Plumbing"). ccr marks the holder of the project's PC seat `projectCoordinator: true` (its own `findTeamEmailByRole(project, "PC")`: role `PC`, not a former member); Field Reports never infers it. A new action item on a linked project starts assigned to that person, who can be removed like any assignee. A ccr without the mark gives no pre-selection |
 
 Field mapping: title = the pin's name (label, or "Pin N (sheet)"); comments =
 the pin's note and "From Field Report NNN."; `origin = {app: "field-reports",
@@ -413,6 +414,16 @@ engineer's UPN is sent as `actor`; ccr applies its close rule to them (the
 creator, or the project's PC roster seat; ccr's Entra-group check needs an
 object id Field Reports does not send). Photos are not copied to ccr's
 attachments (open question 11).
+
+**Assignment emails.** ccr emails an item's assignees when Field Reports
+creates it there, and the people added when it is updated
+(`actionItemsService.js`), so Field Reports sends nothing for mirrored items.
+For an item that stays in Field Reports (a hand-entered project, or no sink),
+the device PUT route emails the people it newly assigns, after the response
+and only when that edit is the one stored (`src/lib/ca/actionItemNotify.ts`):
+ccr's assignment email in its branded template, naming the observation and
+report and linking to the report's Capture step. Failures are logged, not
+retried.
 
 ### `CaReportRenderer` (optional)
 

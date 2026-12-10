@@ -33,6 +33,10 @@ function fakeCcr() {
     calls: [] as string[],
     down: false,
     refuse: null as string | null,
+    /** Answers the next saves with another copy, as ccr does when its create races another push. */
+    otherCopy: [] as (CcrActionItemState & { put: CcrActionItemPut })[],
+    /** Holds saves until released. */
+    gate: null as Promise<void> | null,
     clock: 30,
   };
   let number = 0;
@@ -40,7 +44,10 @@ function fakeCcr() {
     kind: "ca-app",
     async save(_p, id, put) {
       state.calls.push(`save:${id}`);
+      if (state.gate) await state.gate;
       if (state.down) throw new Error("CA application responded 503.");
+      const other = state.otherCopy.shift();
+      if (other) return { ok: true, state: { ...other } };
       const existing = items.get(id);
       if (state.refuse && existing) return { ok: false, message: state.refuse, state: { ...existing } };
       const next = {
@@ -141,6 +148,13 @@ describe("action item rules", () => {
       { name: "Bo", email: "b@x.com" },
       { name: "Cy", email: "c@x.com" },
       { name: "Pat", email: "pc@x.com", projectCoordinator: true },
+    ]);
+    // The roster's role and discipline are kept when ccr sends them.
+    expect(
+      mapCcrTeam([{ name: "Eli", email: "eli@x.com", role: " Elec ", discipline: "Electrical" }, { name: "Gil", email: "g@x.com", role: 7 }]),
+    ).toEqual([
+      { name: "Eli", email: "eli@x.com", role: "Elec", discipline: "Electrical" },
+      { name: "Gil", email: "g@x.com" },
     ]);
     expect(ccrActionItemPaths.item("12.34 A", ID)).toBe(
       "/api/action-items/service/projects/number/12.34%20A/items/caai_capin_1",
@@ -258,6 +272,52 @@ describe("action items in the CA app", () => {
     expect(await pushActionItem(deps, PROJECT, ID)).toMatchObject({ status: "skipped" });
     expect(await pushActionItem(deps, PROJECT, ID, { force: true })).toEqual({ status: "synced" });
     expect(ccr.state.items.get(ID)?.put.title).toBe("Roof drain 3");
+  });
+
+  it("sends again when the CA app answers with another copy (a create that raced), and never records it as sent", async () => {
+    const { repo, ccr, deps } = await setUp();
+    await repo.actionItems.upsert(actionItem("capin_1"));
+    await pushActionItem(deps, PROJECT, ID);
+    const empty = { ...ccr.state.items.get(ID)! };
+
+    // Assigned here; the CA app answers once with its older, unassigned copy.
+    await repo.actionItems.upsert(actionItem("capin_1", { assignees: ["gc@x.com"], clientUpdatedAt: T(2) }));
+    ccr.state.otherCopy = [empty];
+    expect(await pushActionItem(deps, PROJECT, ID)).toEqual({ status: "synced" });
+    expect(ccr.state.items.get(ID)?.assignees).toEqual(["gc@x.com"]);
+    expect(needsCcrSync((await repo.actionItems.get(PROJECT, ID))!)).toBe(false);
+
+    // Twice in a row: kept waiting, with the reason, and sent on the next try.
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await repo.actionItems.upsert(actionItem("capin_1", { assignees: ["gc@x.com", "sub@x.com"], clientUpdatedAt: T(3) }));
+    ccr.state.otherCopy = [empty, empty];
+    expect(await pushActionItem(deps, PROJECT, ID)).toMatchObject({ status: "refused" });
+    let stored = (await repo.actionItems.get(PROJECT, ID))!;
+    expect(stored.assignees).toEqual(["gc@x.com", "sub@x.com"]); // not adopted
+    expect(stored.ccr?.error).toMatch(/sent again/);
+    expect(needsCcrSync(stored)).toBe(true);
+    expect(await syncProjectActionItems(deps, PROJECT)).toBe(1);
+    stored = (await repo.actionItems.get(PROJECT, ID))!;
+    expect(needsCcrSync(stored)).toBe(false);
+    expect(stored.ccr?.error).toBeUndefined();
+    expect(ccr.state.items.get(ID)?.assignees).toEqual(["gc@x.com", "sub@x.com"]);
+  });
+
+  it("sends one item at a time, so the newest version is the one the CA app keeps", async () => {
+    const { repo, ccr, deps } = await setUp();
+    await repo.actionItems.upsert(actionItem("capin_1"));
+    let release!: () => void;
+    ccr.state.gate = new Promise((resolve) => (release = resolve));
+    const first = pushActionItem(deps, PROJECT, ID);
+    await repo.actionItems.upsert(actionItem("capin_1", { assignees: ["gc@x.com"], clientUpdatedAt: T(2) }));
+    const second = pushActionItem(deps, PROJECT, ID);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(ccr.state.calls).toEqual([`save:${ID}`]); // the second waits for the first
+    ccr.state.gate = null;
+    release();
+    await Promise.all([first, second]);
+    expect(ccr.state.items.get(ID)?.assignees).toEqual(["gc@x.com"]);
+    expect(needsCcrSync((await repo.actionItems.get(PROJECT, ID))!)).toBe(false);
   });
 
   it("names an unlabelled pin by its number", async () => {

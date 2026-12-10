@@ -7,6 +7,7 @@ import {
   mapGraphUsers,
   normalizeDirectoryQuery,
   personMatches,
+  teamDiscipline,
 } from "@/lib/ca/directory";
 
 /** Sample people only. */
@@ -96,5 +97,28 @@ describe("assigneeSuggestions", () => {
 
   it("offers team matches with no directory answer (offline)", () => {
     expect(assigneeSuggestions({ query: "ortiz", team: [ANA, BEN], directory: [], assigned: [] })).toEqual([BEN]);
+  });
+
+  it("offers only the team (all of it before anything is typed) when only the team can be assigned", () => {
+    const team = [
+      { ...ANA, role: "PC", projectCoordinator: true },
+      { ...BEN, role: "Elec", discipline: "Electrical" },
+    ];
+    const directory = [{ name: "Sample Al", email: "al@example.com" }];
+    expect(assigneeSuggestions({ query: "", team, directory, assigned: [], teamOnly: true })).toEqual(team);
+    expect(assigneeSuggestions({ query: "  ", team, directory, assigned: [ANA.email], teamOnly: true })).toEqual([team[1]]);
+    expect(assigneeSuggestions({ query: "al", team, directory, assigned: [], teamOnly: true })).toEqual([]);
+    expect(assigneeSuggestions({ query: "ortiz", team, directory, assigned: [], teamOnly: true })).toEqual([team[1]]);
+  });
+});
+
+describe("teamDiscipline", () => {
+  it("shows the roster's discipline, else its role's label, else the role", () => {
+    expect(teamDiscipline({ role: "Specialty Consultant", discipline: "Acoustics" })).toBe("Acoustics");
+    expect(teamDiscipline({ role: "MP" })).toBe("Mechanical / Plumbing");
+    expect(teamDiscipline({ role: "PC" })).toBe("Project Coordinator");
+    expect(teamDiscipline({ role: "Kitchen" })).toBe("Kitchen");
+    expect(teamDiscipline({ projectCoordinator: true })).toBe("Project Coordinator");
+    expect(teamDiscipline({})).toBe("");
   });
 });

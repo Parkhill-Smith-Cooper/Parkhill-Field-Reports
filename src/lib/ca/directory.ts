@@ -78,16 +78,55 @@ export function personMatches(person: CaTeamMember, query: string): boolean {
 }
 
 /**
+ * The CA app's labels for its roster roles (parkhill-ccr
+ * `frontend/src/components/ProjectTeam.tsx` `ROLE_TO_DISCIPLINE`), for a
+ * member whose roster entry has a role but no discipline.
+ */
+const CA_ROLE_DISCIPLINES: Record<string, string> = {
+  PM: "Project Manager",
+  PC: "Project Coordinator",
+  "CA/RPR": "CA/RPR",
+  Owner: "Owner",
+  Contractor: "Contractor",
+  Arch: "Architecture",
+  Int: "Interiors",
+  Elec: "Electrical",
+  MP: "Mechanical / Plumbing",
+  Civil: "Civil",
+  Land: "Landscape",
+  Survey: "Survey",
+  Struc: "Structural",
+};
+
+/** A team member's discipline as the CA app shows it; "" when it says nothing. */
+export function teamDiscipline(member: Pick<CaTeamMember, "role" | "discipline" | "projectCoordinator">): string {
+  const discipline = member.discipline?.trim();
+  if (discipline) return discipline;
+  const role = member.role?.trim() ?? "";
+  if (role) return CA_ROLE_DISCIPLINES[role] ?? role;
+  return member.projectCoordinator ? CA_ROLE_DISCIPLINES.PC : "";
+}
+
+/**
  * The suggestions for what was typed: the project team's matches first, then
  * the directory's, without duplicates or people already assigned.
+ *
+ * `teamOnly` (a project linked to the CA app, whose team is known): only the
+ * team is offered, all of it while nothing is typed, and nobody else can be
+ * assigned.
  */
 export function assigneeSuggestions(input: {
   query: string;
   team: CaTeamMember[];
   directory: CaTeamMember[];
   assigned: string[];
+  teamOnly?: boolean;
 }): CaTeamMember[] {
   const taken = new Set(input.assigned.map((e) => e.toLowerCase()));
+  if (input.teamOnly) {
+    const query = input.query.trim();
+    return input.team.filter((m) => !taken.has(m.email.toLowerCase()) && (!query || personMatches(m, query)));
+  }
   const out: CaTeamMember[] = [];
   for (const person of [...input.team.filter((m) => personMatches(m, input.query)), ...input.directory]) {
     const email = person.email.toLowerCase();

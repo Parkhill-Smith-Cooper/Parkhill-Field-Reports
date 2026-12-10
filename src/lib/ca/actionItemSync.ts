@@ -1,6 +1,6 @@
 import "server-only";
 
-import { CCR_STATUS, laterThan, needsCcrSync, withClosedAt } from "@/lib/ca/actionItems";
+import { CCR_STATUS, laterThan, needsCcrSync, normalizeAssignees, withClosedAt } from "@/lib/ca/actionItems";
 import type { CcrActionItemPut, CcrActionItemState } from "@/lib/ca/ccrActionItems";
 import type { CaActionItemSink, CaRepository } from "@/lib/ca/contracts";
 import { isPlaced, numberPins, pinName } from "@/lib/ca/pins";
@@ -70,11 +70,46 @@ function actorOf(item: CaActionItem): CcrActionItemPut["actor"] {
  * when the CA app already holds this version (its pin's label or note
  * changed, which is not part of the item's own version).
  */
-export async function pushActionItem(
+export function pushActionItem(
   deps: ActionItemSyncDeps,
   projectNumber: string,
   itemId: string,
   options: { force?: boolean } = {},
+): Promise<PushResult> {
+  // One push of an item at a time: two at once (the device's edit and a
+  // list-read retry) could both reach the CA app's "create" and leave the
+  // older version there.
+  return inTurn(`${projectNumber}\u0000${itemId}`, () => pushActionItemNow(deps, projectNumber, itemId, options));
+}
+
+/** Pushes per item, in turn; kept on `globalThis` so route bundles share it. */
+function inTurn<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const store = globalThis as unknown as { __caActionItemPushes?: Map<string, Promise<unknown>> };
+  const queue = (store.__caActionItemPushes ??= new Map());
+  const previous = queue.get(key) ?? Promise.resolve();
+  const next = previous.then(run, run);
+  const settled = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  queue.set(key, settled);
+  void settled.then(() => {
+    if (queue.get(key) === settled) queue.delete(key);
+  });
+  return next;
+}
+
+/** Does the CA app hold what was sent? (It answers a create race with the other copy.) */
+function holdsWhatWasSent(state: CcrActionItemState, item: CaActionItem): boolean {
+  const set = (values: readonly string[]) => [...normalizeAssignees(values)].sort().join("\n");
+  return state.status === item.status && state.dueDate === item.dueDate && set(state.assignees) === set(item.assignees);
+}
+
+async function pushActionItemNow(
+  deps: ActionItemSyncDeps,
+  projectNumber: string,
+  itemId: string,
+  options: { force?: boolean },
 ): Promise<PushResult> {
   const { repo, sink } = deps;
   const now = () => (deps.now?.() ?? new Date()).toISOString();
@@ -103,16 +138,37 @@ export async function pushActionItem(
     return { status: "removed" };
   }
 
-  const result = await sink.save(projectNumber, itemId, {
+  const put: CcrActionItemPut = {
     ...(await describe(repo, item)),
     status: CCR_STATUS[item.status],
     assignees: item.assignees,
     dueDate: item.dueDate,
     origin: { reportId: item.reportId, pinId: item.pinId },
     actor: actorOf(item),
-  });
+  };
+  let result = await sink.save(projectNumber, itemId, put);
+  // Accepted, but the CA app holds another copy (it was created by a push
+  // that crossed this one): send again, now as an update.
+  if (result.ok && !holdsWhatWasSent(result.state, item)) result = await sink.save(projectNumber, itemId, put);
 
   if (result.ok) {
+    if (!holdsWhatWasSent(result.state, item)) {
+      // Still not what was sent: keep it waiting (retried when the list is
+      // read) and say so, rather than record it as sent.
+      const message = "The CA app did not keep this change; it will be sent again.";
+      console.error(`[CA] Action item ${itemId}: ${message}`);
+      await repo.actionItems.update(projectNumber, itemId, (current) => ({
+        ...current,
+        ccr: {
+          ...current.ccr,
+          id: result.state.id,
+          numberDisplay: result.state.numberDisplay,
+          syncedAt: now(),
+          error: message,
+        },
+      }));
+      return { status: "refused", message };
+    }
     await markSynced(result.state);
     return { status: "synced" };
   }
@@ -244,4 +300,5 @@ export async function pushActionItemSafely(
 /** For tests: forget every throttle and run. */
 export function resetActionItemSyncState() {
   scheduler.reset();
+  (globalThis as unknown as { __caActionItemPushes?: unknown }).__caActionItemPushes = undefined;
 }
