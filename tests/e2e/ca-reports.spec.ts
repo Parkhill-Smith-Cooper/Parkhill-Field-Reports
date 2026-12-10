@@ -498,7 +498,55 @@ test("photo panel: photos grouped by pin, selected and dragged onto photo boxes"
   await waitSynced(page);
 });
 
-test("an observation shows where it was made: its floor plan in the item's corner, its pin's photos joining it", async ({ page }, info) => {
+test("photo panel: unpinned photos can be deleted from the project, after confirming", async ({ page }, info) => {
+  test.skip(info.project.name === "phone", "The side panel is for wide screens.");
+  const project = num("PANELDEL", info.project.name);
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await addPhotos(page, ["Mug", "Keyboard", "Floor"]);
+
+  await openReportStep(page, "Report");
+  const panel = page.getByTestId("ca-report-photo-panel");
+  await expect(panel.getByTestId("ca-panel-group-title")).toHaveText(["No pinned location"]);
+  const loose = panel.getByTestId("ca-panel-group").getByTestId("ca-panel-photo");
+  await expect(loose).toHaveCount(3);
+
+  // One goes into the report: it is kept when the group is deleted.
+  await page.getByTestId("ca-cover-box").scrollIntoViewIfNeeded();
+  await loose.first().dragTo(page.getByTestId("ca-cover-box"));
+  await expect(panel.getByText("In report")).toHaveCount(1);
+
+  // Nothing selected, no delete button.
+  await expect(panel.getByTestId("ca-panel-delete")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Select all" }).click();
+  await panel.getByTestId("ca-panel-delete").click();
+  const dialog = page.getByTestId("ca-delete-photos-dialog");
+  await expect(dialog).toContainText("Delete 2 photos from the project?");
+  await expect(dialog).toContainText("completely deleted from the project");
+  await expect(dialog).toContainText("1 selected photo is in this report and will be kept");
+
+  // Cancel changes nothing.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(loose).toHaveCount(3);
+
+  await panel.getByTestId("ca-panel-delete").click();
+  await dialog.getByRole("button", { name: "Delete photos" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(loose).toHaveCount(1);
+  await expect(panel.getByText("In report")).toHaveCount(1);
+  await expect(page.getByTestId("ca-cover-box").locator("img")).toHaveCount(1);
+
+  // The deletions reach the server.
+  await expect
+    .poll(async () => {
+      const { photos } = await (await page.request.get(`/api/ca/projects/${project}/photos`)).json();
+      return (photos as { deleted?: boolean }[]).filter((p) => !p.deleted).length;
+    }, { timeout: 30_000 })
+    .toBe(1);
+});
+
+test("an observation shows where it was made:its floor plan in the item's corner, its pin's photos joining it", async ({ page }, info) => {
   const project = num("LOC", info.project.name);
   await createCaProject(page.request, project);
   await startCaReport(page, project);

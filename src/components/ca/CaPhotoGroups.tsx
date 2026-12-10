@@ -19,7 +19,10 @@ import { CaPhotoGrid } from "./CaPhotoGrid";
  * group.
  *
  * With `actionItems`, each pin's header also has an "Action item" switch
- * and the item's status.
+ * and the item's status (a button that opens it, with `onEdit`).
+ *
+ * A group shows its pin's note, and a group with no photos (listed with
+ * `emptyPins`) says so.
  *
  * Groups collapse and expand from their title. Which ones are collapsed is
  * remembered on this device, per project (a convenience only).
@@ -46,6 +49,10 @@ export function CaPhotoGroups({
     statusOf: (pinId: string) => CaActionItemStatus | undefined;
     /** Undefined when the pin cannot be flagged here (e.g. it belongs to no report). */
     onToggle: (pinId: string, on: boolean) => void;
+    /** Opens the item to edit it; makes its status a button. */
+    onEdit?: (pinId: string) => void;
+    /** The pin whose item is being filled in: its switch shows on meanwhile. */
+    editing?: string | null;
     canFlag?: (pinId: string) => boolean;
   };
 }) {
@@ -133,6 +140,11 @@ export function CaPhotoGroups({
                     {group.subtitle}
                   </Text>
                 )}
+                {group.note && (
+                  <Text fontSize="sm" color="fg" fontWeight="normal" lineClamp={2} maxW="full" pl="6" data-testid="ca-photo-group-note">
+                    {group.note}
+                  </Text>
+                )}
               </Box>
               {selected ? (
                 <Button size="sm" variant="ghost" flexShrink={0} onClick={() => onSelectGroup(ids, !allOn)}>
@@ -143,15 +155,31 @@ export function CaPhotoGroups({
                   <HStack gap="3" flexShrink={0} ml="auto">
                     {actionItems && (actionItems.canFlag?.(group.key) ?? true) && (
                       <HStack gap="2" data-testid="ca-photo-group-action-item">
-                        {actionItems.statusOf(group.key) && (
-                          <CaActionItemStatusBadge
-                            status={actionItems.statusOf(group.key)!}
-                            testId="ca-photo-group-action-item-status"
-                          />
-                        )}
+                        {actionItems.statusOf(group.key) &&
+                          (actionItems.onEdit ? (
+                            <Box
+                              as="button"
+                              cursor="pointer"
+                              borderRadius="sm"
+                              aria-label={`Edit action item: ${group.title}`}
+                              data-testid="ca-photo-group-action-item-edit"
+                              onClick={() => actionItems.onEdit!(group.key)}
+                              _focusVisible={{ outline: "3px solid", outlineColor: "brand.focusRing", outlineOffset: "2px" }}
+                            >
+                              <CaActionItemStatusBadge
+                                status={actionItems.statusOf(group.key)!}
+                                testId="ca-photo-group-action-item-status"
+                              />
+                            </Box>
+                          ) : (
+                            <CaActionItemStatusBadge
+                              status={actionItems.statusOf(group.key)!}
+                              testId="ca-photo-group-action-item-status"
+                            />
+                          ))}
                         <CaActionItemSwitch
                           size="sm"
-                          checked={actionItems.statusOf(group.key) !== undefined}
+                          checked={actionItems.statusOf(group.key) !== undefined || actionItems.editing === group.key}
                           label={`Action item: ${group.title}`}
                           testId="ca-photo-group-action-item-switch"
                           onChange={(on) => actionItems.onToggle(group.key, on)}
@@ -166,7 +194,14 @@ export function CaPhotoGroups({
               )}
             </HStack>
             <Box id={panelId} hidden={!open}>
-              {open && <CaPhotoGrid photos={group.photos} selected={selected} onOpen={onOpen} />}
+              {open &&
+                (group.photos.length === 0 ? (
+                  <Text fontSize="sm" color="fg.muted" data-testid="ca-photo-group-empty">
+                    No photos here yet. Open the pin to take some, or pin a photo from Unsorted.
+                  </Text>
+                ) : (
+                  <CaPhotoGrid photos={group.photos} selected={selected} onOpen={onOpen} />
+                ))}
             </Box>
           </Stack>
         );

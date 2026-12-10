@@ -52,7 +52,7 @@ const SAVE_DELAY_MS = 400;
 export function CaReportEditorView({ reportId }: { reportId: string }) {
   const { projectNumber } = useCaProject();
   const r = useCaReport(projectNumber, reportId);
-  const { photos: allPhotos } = useCaPhotos(projectNumber);
+  const { photos: allPhotos, deletePhoto } = useCaPhotos(projectNumber);
   const reportList = useCaReports(projectNumber);
   // The report list is complete only once loaded from a reachable server.
   const knownReportIds =
@@ -197,6 +197,9 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
         photos={photos}
         projectPhotos={allPhotos}
         photoGroups={photoGroups}
+        onDeletePhotos={async (ids) => {
+          for (const id of ids) await deletePhoto(id);
+        }}
         pins={pins}
         drawings={drawings}
         pinNames={pinNames}
@@ -231,6 +234,7 @@ function EditorBody({
   reportNumber,
   actionItems,
   syncStatuses,
+  onDeletePhotos,
 }: {
   initial: CaReportContent;
   onSave: (content: CaReportContent) => Promise<void>;
@@ -238,6 +242,8 @@ function EditorBody({
   /** Every photo in the project: photos already in the report render even if the picker would not offer them. */
   projectPhotos: CaPhotoView[];
   photoGroups: CaPhotoGroup<CaPhotoView>[];
+  /** Deletes photos from the project (the photo panel's unpinned photos). */
+  onDeletePhotos: (ids: string[]) => Promise<void>;
   pins: CaPinView[];
   drawings: CaDrawingView[];
   projectNumber: string;
@@ -427,7 +433,12 @@ function EditorBody({
           borderRadius="lg"
           p="4"
         >
-          <CaReportPhotoPanel groups={photoGroups} dateVisited={content.dateVisited} usedIds={used} />
+          <CaReportPhotoPanel
+            groups={photoGroups}
+            dateVisited={content.dateVisited}
+            usedIds={used}
+            onDeletePhotos={onDeletePhotos}
+          />
         </Box>
       </Grid>
     </Stack>

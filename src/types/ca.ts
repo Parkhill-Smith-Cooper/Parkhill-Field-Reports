@@ -398,8 +398,12 @@ export type CaActionItem = {
   ccr?: CaActionItemCcrLink;
 };
 
-/** A CA app team member, offered when assigning an action item. */
-export type CaTeamMember = { name: string; email: string };
+/**
+ * A CA app team member, offered when assigning an action item.
+ * `projectCoordinator`: holds the project's PC seat, as ccr says (never
+ * inferred here); assigned first on a new item.
+ */
+export type CaTeamMember = { name: string; email: string; projectCoordinator?: boolean };
 
 // ---------------------------------------------------------------------------
 // Field Observation Report

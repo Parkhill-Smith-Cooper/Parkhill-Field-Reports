@@ -44,6 +44,36 @@ describe("groupPhotosByPin", () => {
   it("omits empty groups", () => {
     expect(groupPhotosByPin({ photos: [], pins, pinNumbers, pinNames, drawings })).toEqual([]);
   });
+
+  it("lists pins named in emptyPins even with no photos, in drawing then pin order", () => {
+    const groups = groupPhotosByPin({
+      photos: [photo("c", "p-d1-2")],
+      pins,
+      pinNumbers,
+      pinNames,
+      drawings,
+      emptyPins: ["p-d1-1", "p-d1-2", "gone"],
+    });
+    expect(groups.map((g) => g.key)).toEqual(["p-d1-1", "p-d1-2"]);
+    expect(groups[0].photos).toEqual([]);
+    expect(groups[1].photos.map((p) => p.id)).toEqual(["c"]);
+  });
+
+  it("carries the pin's note, leaving out a blank one", () => {
+    const groups = groupPhotosByPin({
+      photos: [],
+      pins: [
+        { id: "p-d1-1", drawingId: "d1", label: "", note: "  Leak at valve  " },
+        { id: "p-d1-2", drawingId: "d1", label: "Stair", note: "   " },
+      ],
+      pinNumbers,
+      pinNames,
+      drawings,
+      emptyPins: ["p-d1-1", "p-d1-2"],
+    });
+    expect(groups[0].note).toBe("Leak at valve");
+    expect(groups[1]).not.toHaveProperty("note");
+  });
 });
 
 describe("photoIdsInReport", () => {

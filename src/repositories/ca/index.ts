@@ -3,6 +3,7 @@ import "server-only";
 import { caConfig } from "@/lib/ca/config";
 import {
   type CaActionItemSink,
+  type CaDirectorySource,
   type CaDrawingSource,
   type CaFileStore,
   type CaProjectSource,
@@ -24,7 +25,9 @@ import {
   caAppDrawingSource,
   caAppProjectSource,
   caAppSpecSource,
+  graphDirectorySource,
   mockActionItemSink,
+  mockDirectorySource,
   mockDrawingSource,
   mockProjectSource,
   mockSpecSource,
@@ -167,6 +170,18 @@ export function caDrawingSyncDeps(): DrawingSyncDeps {
 /** What the specification sync (`src/lib/ca/specSync.ts`) works with. */
 export function caSpecSyncDeps(): SpecSyncDeps {
   return { repo: getCaRepository(), files: getCaFileStore(), source: getCaSpecSource() };
+}
+
+/** Where assignees are searched by name or email; `null` when nowhere (team and typed emails only). */
+export function getCaDirectorySource(): CaDirectorySource | null {
+  switch (caConfig.directorySource) {
+    case "mock":
+      return mockDirectorySource;
+    case "graph":
+      return graphDirectorySource;
+    case "none":
+      return null;
+  }
 }
 
 /** What the action-item bridge (`src/lib/ca/actionItemSync.ts`) works with. */

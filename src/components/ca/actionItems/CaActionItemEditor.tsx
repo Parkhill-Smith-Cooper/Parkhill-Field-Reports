@@ -1,10 +1,12 @@
 "use client";
 
-import { Button, CloseButton, HStack, Input, NativeSelect, Stack, Tag, Text, Wrap } from "@chakra-ui/react";
+import { Box, Button, CloseButton, HStack, Input, NativeSelect, Spinner, Stack, Tag, Text, Wrap } from "@chakra-ui/react";
 import { useId, useState } from "react";
 import { LuPlus } from "react-icons/lu";
 
 import { FormField } from "@/components/FormField";
+import { useCaDirectorySearch } from "@/hooks/ca/useCaDirectorySearch";
+import { assigneeSuggestions } from "@/lib/ca/directory";
 import { MAX_ACTION_ITEM_ASSIGNEES, isAssigneeEmail } from "@/lib/ca/validation";
 import {
   CA_ACTION_ITEM_STATUSES,
@@ -20,6 +22,16 @@ export type ActionItemDraft = {
 };
 
 export const EMPTY_ACTION_ITEM: ActionItemDraft = { status: "open", assignees: [], dueDate: "" };
+
+/**
+ * A new item: Open, assigned first to the project's Project Coordinator when
+ * the CA app says who holds the PC seat (a linked project's team only; a
+ * hand-entered project has no team). It can be removed like anyone else.
+ */
+export function newActionItemDraft(team: CaTeamMember[]): ActionItemDraft {
+  const pc = team.find((m) => m.projectCoordinator);
+  return { ...EMPTY_ACTION_ITEM, assignees: pc ? [pc.email] : [] };
+}
 
 export function sameDraft(a: ActionItemDraft, b: ActionItemDraft): boolean {
   return (
@@ -38,22 +50,46 @@ export function CaActionItemEditor(props: {
 }) {
   const { value, onChange, team } = props;
   const [entry, setEntry] = useState("");
+  /** The suggestion list is shown (typing in the field, not dismissed). */
+  const [open, setOpen] = useState(false);
+  /** The highlighted suggestion (arrow keys); -1 for none. */
+  const [active, setActive] = useState(-1);
+  /** Names of people picked from the directory, for their tags (items keep emails only). */
+  const [picked, setPicked] = useState<Map<string, string>>(() => new Map());
   const listId = useId();
-  const nameOf = (email: string) => team.find((m) => m.email === email)?.name ?? email;
+  const directory = useCaDirectorySearch(entry);
+  const nameOf = (email: string) => team.find((m) => m.email === email)?.name ?? picked.get(email) ?? email;
+  const isPc = (email: string) => team.some((m) => m.email === email && m.projectCoordinator);
 
-  const candidate = (team.find((m) => m.name.toLowerCase() === entry.trim().toLowerCase())?.email ?? entry)
-    .trim()
-    .toLowerCase();
-  const canAdd =
-    isAssigneeEmail(candidate) &&
-    !value.assignees.includes(candidate) &&
-    value.assignees.length < MAX_ACTION_ITEM_ASSIGNEES;
-  const entryError = entry.trim() && !isAssigneeEmail(candidate) ? "Enter an email address." : undefined;
+  const full = value.assignees.length >= MAX_ACTION_ITEM_ASSIGNEES;
+  const suggestions = entry.trim()
+    ? assigneeSuggestions({ query: entry, team, directory: directory.people, assigned: value.assignees })
+    : [];
+  const highlighted = active >= 0 && active < suggestions.length ? active : -1;
+  const showList = open && !full && entry.trim().length > 0 && (suggestions.length > 0 || directory.searching);
+
+  // A name typed in full picks that person; anything else must be an email.
+  const named = suggestions.find((p) => p.name.toLowerCase() === entry.trim().toLowerCase());
+  const candidate = (named?.email ?? entry).trim().toLowerCase();
+  const canAdd = isAssigneeEmail(candidate) && !value.assignees.includes(candidate) && !full;
+  const entryError =
+    entry.trim() && !isAssigneeEmail(candidate) && !showList ? "Pick someone from the list, or enter an email address." : undefined;
+
+  function assign(email: string, name?: string) {
+    if (value.assignees.includes(email) || full) return;
+    if (name && name !== email) setPicked((m) => new Map(m).set(email, name));
+    onChange({ ...value, assignees: [...value.assignees, email] });
+    setEntry("");
+    setActive(-1);
+  }
 
   function add() {
-    if (!canAdd) return;
-    onChange({ ...value, assignees: [...value.assignees, candidate] });
-    setEntry("");
+    if (highlighted >= 0) {
+      const person = suggestions[highlighted];
+      assign(person.email, person.name);
+      return;
+    }
+    if (canAdd) assign(candidate, named?.name);
   }
 
   return (
@@ -79,14 +115,22 @@ export function CaActionItemEditor(props: {
       <FormField
         label="Assigned to"
         error={entryError}
-        helperText={team.length ? "Pick someone on the project team, or type an email." : "Type an email address."}
+        helperText={full ? `Up to ${MAX_ACTION_ITEM_ASSIGNEES} people.` : "Type a name or email, then pick from the list."}
       >
         <Stack gap="2" w="full">
           {value.assignees.length > 0 && (
             <Wrap gap="2" data-testid="ca-action-item-assignees">
               {value.assignees.map((email) => (
                 <Tag.Root key={email} size="lg" variant="subtle">
-                  <Tag.Label title={email}>{nameOf(email)}</Tag.Label>
+                  <Tag.Label title={email}>
+                    {nameOf(email)}
+                    {isPc(email) && (
+                      <Text as="span" color="fg.muted" data-testid="ca-action-item-assignee-pc">
+                        {" "}
+                        · PC
+                      </Text>
+                    )}
+                  </Tag.Label>
                   <Tag.EndElement>
                     <CloseButton
                       size="2xs"
@@ -102,34 +146,116 @@ export function CaActionItemEditor(props: {
             <Input
               size="lg"
               flex="1"
-              type="email"
-              inputMode="email"
-              list={listId}
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
               value={entry}
-              placeholder="name@example.com"
+              disabled={full}
+              placeholder="Name or email"
               aria-label="Add assignee"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={showList}
+              aria-controls={listId}
+              aria-activedescendant={showList && highlighted >= 0 ? `${listId}-${highlighted}` : undefined}
               data-testid="ca-action-item-assignee-input"
-              onChange={(e) => setEntry(e.target.value)}
+              onChange={(e) => {
+                setEntry(e.target.value);
+                setActive(-1);
+                setOpen(true);
+              }}
+              onFocus={() => setOpen(true)}
+              onBlur={() => setOpen(false)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "ArrowDown" && suggestions.length) {
+                  e.preventDefault();
+                  setOpen(true);
+                  setActive(Math.min(highlighted + 1, suggestions.length - 1));
+                } else if (e.key === "ArrowUp" && suggestions.length) {
+                  e.preventDefault();
+                  setActive(Math.max(highlighted - 1, -1));
+                } else if (e.key === "Escape" && showList) {
+                  // Closes the list, not the dialog around it.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOpen(false);
+                } else if (e.key === "Enter") {
                   e.preventDefault();
                   add();
                 }
               }}
             />
-            <datalist id={listId}>
-              {team
-                .filter((m) => !value.assignees.includes(m.email))
-                .map((m) => (
-                  <option key={m.email} value={m.email}>
-                    {m.name}
-                  </option>
-                ))}
-            </datalist>
-            <Button size="lg" variant="outline" disabled={!canAdd} onClick={add} data-testid="ca-action-item-assignee-add">
+            <Button
+              size="lg"
+              variant="outline"
+              disabled={highlighted < 0 && !canAdd}
+              // Keep focus in the field: blurring it closes the list, and in a
+              // scrolled dialog the shift could move the button out from under the tap.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={add}
+              data-testid="ca-action-item-assignee-add"
+            >
               <LuPlus /> Add
             </Button>
           </HStack>
+          {showList && (
+            <Box
+              as="ul"
+              id={listId}
+              role="listbox"
+              aria-label="People"
+              listStyleType="none"
+              borderWidth="1px"
+              borderColor="border"
+              borderRadius="md"
+              py="1"
+              maxH="16rem"
+              overflowY="auto"
+              data-testid="ca-action-item-assignee-suggestions"
+            >
+              {suggestions.map((person, i) => (
+                <Box
+                  as="li"
+                  key={person.email}
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === highlighted}
+                  px="3"
+                  py="2"
+                  minH="44px"
+                  cursor="pointer"
+                  bg={i === highlighted ? "bg.muted" : undefined}
+                  _hover={{ bg: "bg.muted" }}
+                  data-testid="ca-action-item-assignee-option"
+                  // Keep focus in the field, so the list stays open until the pick lands.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => assign(person.email, person.name)}
+                >
+                  <Text fontWeight="medium" truncate>
+                    {person.name}
+                    {isPc(person.email) && (
+                      <Text as="span" color="fg.muted" fontWeight="normal">
+                        {" "}
+                        · Project Coordinator
+                      </Text>
+                    )}
+                  </Text>
+                  <Text fontSize="sm" color="fg.muted" truncate>
+                    {person.email}
+                  </Text>
+                </Box>
+              ))}
+              {directory.searching && (
+                <Box as="li" role="presentation" px="3" py="2">
+                  <HStack gap="2" color="fg.muted" fontSize="sm">
+                    <Spinner size="xs" /> <Text>Searching the directory…</Text>
+                  </HStack>
+                </Box>
+              )}
+            </Box>
+          )}
         </Stack>
       </FormField>
 

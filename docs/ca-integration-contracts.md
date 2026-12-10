@@ -57,6 +57,7 @@ All blank placeholders are in `.env.example`. No CA setting is a secret.
 | `CA_SYNC_API_AUDIENCE` | audience of ccr's token: Field Reports' Application ID URI and/or client id (comma-separated) | as above |
 | `CA_SYNC_ALLOWED_CLIENT_ID` | client id of ccr's managed identity, the only caller accepted | as above. All three also gate ccr's action-item push (§5) |
 | `CA_ACTION_ITEM_SINK` | `mock` \| `ca-app` \| `none` | `mock` in mock mode, else `ca-app`: action items on linked projects are mirrored to ccr's Action Items module (§5). `none`: they stay in Field Reports. Tests use `mock` |
+| `CA_DIRECTORY_SOURCE` | `graph` \| `mock` \| `none` | `mock` in mock mode, else `graph`: action-item assignees are searched by name or email in Microsoft Entra ID (Graph `GET /users` with `$search`, enabled members only), under the managed identity, which needs the `User.Read.All` Graph application permission. Failures are logged and the editor offers the project team and typed emails. Tests use `mock` |
 | `COSMOS_CA_PROJECTS_CONTAINER` | name | `caProjects` |
 | `COSMOS_CA_CAPTURE_CONTAINER` | name | `caCapture` |
 | `COSMOS_CA_DRAWINGS_CONTAINER` | name | `caDrawings` |
@@ -140,7 +141,7 @@ duplicates.
 | `PUT /api/ca/projects/{p}/photos/{photoId}` | Idempotent multipart upload: `meta` (JSON, optional `reportId`, kept from the first sync) + `file` (JPEG, first time only). Newer `clientUpdatedAt` wins |
 | `GET /api/ca/projects/{p}/pins`, `PUT …/pins/{pinId}` | Pins. Deletion is `deleted: true`. Newer edit wins. A changed label or note re-sends the pin's action item to ccr |
 | `GET /api/ca/projects/{p}/action-items`, `PUT …/action-items/{itemId}` | Action items (one per pin; `itemId` is `caai_{pinId}`). Switching off is `deleted: true`. Newer edit wins; the `ccr` link is the server's and never taken from a body. On a linked project the item is sent to ccr after the response, and the list retries any it still lacks (§5) |
-| `GET /api/ca/projects/{p}/action-items/team` | `{team: [{name, email}]}`: ccr's project team, for assigning. Empty for a hand-entered project |
+| `GET /api/ca/projects/{p}/action-items/team` | `{team: [{name, email, projectCoordinator?}]}`: ccr's project team, for assigning; `projectCoordinator: true` on the PC seat holder, assigned first on a new item. Empty for a hand-entered project |
 | `POST /api/ca/integrations/ccr/action-items` | **ccr → Field Reports**, no session: `{projectNumber, fieldReportsId, event: "updated" \| "deleted"}` with ccr's app-only token and the `FieldReports.ActionItemSync` role. 202; reads the item back from ccr after the response |
 | `GET /api/ca/projects/{p}/drawings`, `PUT/PATCH …/drawings/{drawingId}` | Drawing sheets. PUT is multipart: `meta` (with `drawingSetId` for a sheet of an uploaded set) + sheet **image**. PATCH renames or marks superseded |
 | `GET /api/ca/projects/{p}/source-drawings[?ref=…]` | What `CaDrawingSource` offers (each with `imported`: a drawing, or a live drawing set, carries its `externalRef`), or one offer's file, streamed |
@@ -402,7 +403,7 @@ is mirrored in ccr's Action Items module, both ways:
 | Field Reports → ccr | After the device's PUT is stored, `pushActionItem` calls ccr with the app-only token (role **`FieldReports.ActionItems`**): `PUT /api/action-items/service/projects/number/{n}/items/{fieldReportsId}` creates or updates it, `DELETE` the same path when switched off. The CA app's acceptance is recorded as `ccr.syncedVersion`; until it equals the item's `clientUpdatedAt` the item is retried whenever the project's list is read (throttled like the drawing sync) |
 | ccr refuses | 409 `{message, item}` (closing by someone who is neither the creator nor the project's PC seat). Field Reports adopts ccr's state as a newer version and shows `ccr.error` |
 | ccr → Field Reports | A person changing or deleting one of these items in ccr makes ccr `POST /api/ca/integrations/ccr/action-items` (role **`FieldReports.ActionItemSync`**). Field Reports reads the item back (`GET …/items/{fieldReportsId}`) and adopts status, assignees and due date, unless it holds a newer edit not yet sent (then that edit is sent). Deleted there: switched off here |
-| Team | `GET …/team` lists `project.team` (name, email) for the assignee picker; cached on the device |
+| Team | `GET …/team` lists `project.team` (name, email) for the assignee picker; cached on the device. ccr marks the holder of the project's PC seat `projectCoordinator: true` (its own `findTeamEmailByRole(project, "PC")`: role `PC`, not a former member); Field Reports never infers it. A new action item on a linked project starts assigned to that person, who can be removed like any assignee. A ccr without the mark gives no pre-selection |
 
 Field mapping: title = the pin's name (label, or "Pin N (sheet)"); comments =
 the pin's note and "From Field Report NNN."; `origin = {app: "field-reports",

@@ -11,7 +11,7 @@ test("signed-out page visits go to sign-in with returnTo", async ({ page }) => {
 });
 
 test("signed-out API calls get 401 JSON", async ({ request }) => {
-  for (const path of ["/api/projects", "/api/ca/projects"]) {
+  for (const path of ["/api/projects", "/api/ca/projects", "/api/ca/directory/people?q=sample"]) {
     const response = await request.get(path);
     expect(response.status()).toBe(401);
     expect(await response.json()).toHaveProperty("error");

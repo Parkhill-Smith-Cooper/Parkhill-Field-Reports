@@ -17,7 +17,7 @@ import { LuMapPin, LuTrash2 } from "react-icons/lu";
 
 import {
   CaActionItemEditor,
-  EMPTY_ACTION_ITEM,
+  newActionItemDraft,
   sameDraft,
   type ActionItemDraft,
 } from "@/components/ca/actionItems/CaActionItemEditor";
@@ -59,6 +59,8 @@ export function CaPinSheet(props: {
   /** `withPhotos`: delete the pin's photos too; otherwise they stay in the report, unpinned. */
   onDelete: (withPhotos: boolean) => Promise<unknown>;
   onOpenPhoto: (photo: CaPhotoView) => void;
+  /** Deletes one of the pin's photos (after the sheet asks to confirm). Absent: no delete buttons. */
+  onDeletePhoto?: (id: string) => Promise<unknown>;
   /** Location points only: start placing it on the drawing shown. Absent when there is no drawing. */
   onPlace?: () => void;
   /** Called on close when the pin has no name, note or photos (a point just added and left empty). */
@@ -113,7 +115,7 @@ function noteHelper(dictation: { supported: boolean; listening: boolean; interim
 }
 
 function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
-  const { projectNumber, pin, number, reportId, photos, onSave, onDelete, onOpenPhoto, onPlace } = props;
+  const { projectNumber, pin, number, reportId, photos, onSave, onDelete, onOpenPhoto, onDeletePhoto, onPlace } = props;
   const onClose = () => closeSheet(props);
   const [label, setLabel] = useState(pin.label);
   const [note, setNote] = useState(pin.note);
@@ -131,6 +133,8 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
   const aiDirty = Boolean(ai) && (savedAi === null || aiDraft === null ? savedAi !== aiDraft : !sameDraft(savedAi, aiDraft));
 
   const here = photos.filter((p) => p.pinId === pin.id);
+  const [photoToDelete, setPhotoToDelete] = useState<string | null>(null);
+  const deleting = photoToDelete ? here.find((p) => p.id === photoToDelete) : undefined;
   const pinDirty = label !== pin.label || note !== pin.note;
   const dirty = pinDirty || aiDirty;
   const placed = isPlaced(pin);
@@ -169,7 +173,41 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
             {here.length === 0 ? (
               <Text color="fg.muted">No photos here yet. Take some below.</Text>
             ) : (
-              <CaPhotoGrid photos={here} onOpen={onOpenPhoto} />
+              <CaPhotoGrid
+                photos={here}
+                onOpen={onOpenPhoto}
+                onDelete={onDeletePhoto ? (photo) => setPhotoToDelete(photo.id) : undefined}
+              />
+            )}
+            {deleting && onDeletePhoto && (
+              <Stack gap="3" borderWidth="1px" borderColor="border.error" borderRadius="md" p="3" role="alertdialog" aria-label="Delete photo" data-testid="ca-pin-photo-delete-confirm">
+                <Stack gap="1">
+                  <Text fontWeight="medium">Delete this photo?</Text>
+                  <Text fontSize="sm" color="fg.muted">
+                    {deleting.caption ? `“${deleting.caption}” is` : "It is"} removed from the project on every device. This
+                    cannot be undone. Reports already issued keep their copy.
+                  </Text>
+                </Stack>
+                <HStack justify="flex-end" wrap="wrap">
+                  <Button variant="ghost" size="lg" onClick={() => setPhotoToDelete(null)}>
+                    Keep photo
+                  </Button>
+                  <Button
+                    colorPalette="red"
+                    size="lg"
+                    loading={saving}
+                    data-testid="ca-pin-photo-delete-yes"
+                    onClick={() =>
+                      run(async () => {
+                        await onDeletePhoto(deleting.id);
+                        setPhotoToDelete(null);
+                      }, "Could not delete the photo")
+                    }
+                  >
+                    <LuTrash2 /> Delete photo
+                  </Button>
+                </HStack>
+              </Stack>
             )}
           </Stack>
 
@@ -232,7 +270,7 @@ function PinBody(props: Parameters<typeof CaPinSheet>[0] & { pin: CaPinView }) {
                   size="lg"
                   checked={aiDraft !== null}
                   testId="ca-pin-action-item-switch"
-                  onChange={(on) => setAiDraft(on ? (savedAi ?? EMPTY_ACTION_ITEM) : null)}
+                  onChange={(on) => setAiDraft(on ? (savedAi ?? newActionItemDraft(ai.team)) : null)}
                 />
               </HStack>
               {aiDraft && (

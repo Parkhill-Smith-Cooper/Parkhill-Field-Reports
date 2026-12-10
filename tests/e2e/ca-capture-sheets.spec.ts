@@ -27,7 +27,7 @@ test("sheet tabs: observations grouped by sheet, the picked sheet stays picked",
   await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible({ timeout: 45_000 });
   await expect(tabs).toHaveCount(1, { timeout: 30_000 });
   await expect(tab("A-101")).toHaveAttribute("aria-selected", "true");
-  await expect(sheetPhotos).toContainText("No photos on this sheet yet");
+  await expect(sheetPhotos).toContainText("No pins on this sheet yet");
 
   // A pin with a photo: counted on the tab, listed under the sheet.
   const pinSheet = await dropPinAt(page, 0.3, 0.4);
@@ -45,7 +45,7 @@ test("sheet tabs: observations grouped by sheet, the picked sheet stays picked",
   await page.getByTestId("ca-drawing-option").filter({ hasText: "A-102" }).click();
   await expect(tabs).toHaveCount(2);
   await expect(tab("A-102")).toHaveAttribute("aria-selected", "true");
-  await expect(sheetPhotos).toContainText("No photos on this sheet yet");
+  await expect(sheetPhotos).toContainText("No pins on this sheet yet");
   await expect(page.getByTestId("ca-pin")).toHaveCount(0);
 
   // Opened again, the report is still on A-102, with both tabs.

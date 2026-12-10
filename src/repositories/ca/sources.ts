@@ -4,6 +4,7 @@ import {
   CaNotConfiguredError,
   isCaError,
   type CaActionItemSink,
+  type CaDirectorySource,
   type CaDrawingSource,
   type CaProjectSource,
   type CaSourceDrawing,
@@ -22,6 +23,7 @@ import {
 import { archProjectNumberFromWbs, mapCcrProjects } from "@/lib/ca/ccrProjects";
 import { statusFromCcr } from "@/lib/ca/actionItems";
 import { caConfig } from "@/lib/ca/config";
+import { DIRECTORY_MAX_RESULTS, graphUserSearchParams, mapGraphUsers, personMatches } from "@/lib/ca/directory";
 import { mockDrawingSetPdf } from "@/lib/ca/mockDrawingSetPdf";
 import { listVantagePointProjects } from "@/repositories/vantagepointRepository";
 import type { CaSourceProject, CaTeamMember } from "@/types/ca";
@@ -446,6 +448,7 @@ ${roomSvg}
 /** MOCK team, offered on every linked project. Not real people. */
 const MOCK_TEAM: CaTeamMember[] = [
   { name: "Sample Architect", email: "architect@example.com" },
+  { name: "Sample Coordinator", email: "coordinator@example.com", projectCoordinator: true },
   { name: "Sample Contractor", email: "contractor@example.com" },
   { name: "Sample Engineer", email: "engineer@example.com" },
 ];
@@ -558,6 +561,66 @@ export const caAppActionItemSink: CaActionItemSink = {
       return mapCcrTeam(await response.json());
     } catch (error) {
       unavailable("team list", error);
+    }
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Directory (people search for action-item assignees)
+// ---------------------------------------------------------------------------
+
+/** MOCK directory: sample people only, searched like the real one. Not real people. */
+const MOCK_DIRECTORY: CaTeamMember[] = [
+  { name: "Sample Architect", email: "architect@example.com" },
+  { name: "Sample Field Engineer", email: "field.engineer@example.com" },
+  { name: "Sample Project Manager", email: "pm@example.com" },
+  { name: "Sample Structural Engineer", email: "structural@example.com" },
+  { name: "Sample Mechanical Engineer", email: "mechanical@example.com" },
+];
+
+export const mockDirectorySource: CaDirectorySource = {
+  kind: "mock",
+  async search(query) {
+    return MOCK_DIRECTORY.filter((p) => personMatches(p, query))
+      .slice(0, DIRECTORY_MAX_RESULTS)
+      .map((p) => ({ ...p }));
+  },
+};
+
+const GRAPH_USERS = "https://graph.microsoft.com/v1.0/users";
+const DIRECTORY_TIMEOUT_MS = 8_000;
+const DIRECTORY_UNAVAILABLE = "The directory could not be searched.";
+
+/**
+ * Microsoft Entra ID through Microsoft Graph, read by the app's own identity
+ * (the App Service's managed identity; sign-in is SAML, so there is no user
+ * token). It needs the `User.Read.All` Graph *application* permission,
+ * granted with Graph PowerShell or the CLI (managed identities have no API
+ * permissions blade). Without it Graph answers 403 and only the project team
+ * and typed emails are offered.
+ */
+export const graphDirectorySource: CaDirectorySource = {
+  kind: "graph",
+  async search(query) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error("Microsoft Graph did not answer in time.")), DIRECTORY_TIMEOUT_MS);
+    try {
+      const { token } = await azureCredential().getToken("https://graph.microsoft.com/.default");
+      const response = await fetch(`${GRAPH_USERS}?${graphUserSearchParams(query)}`, {
+        headers: { Authorization: `Bearer ${token}`, ConsistencyLevel: "eventual", Accept: "application/json" },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(`Microsoft Graph responded ${response.status}: the app identity likely needs User.Read.All.`);
+      }
+      if (!response.ok) throw new Error(`Microsoft Graph responded ${response.status}.`);
+      return mapGraphUsers(await response.json());
+    } catch (error) {
+      console.error("[CA] Directory search failed:", error instanceof Error ? error.message : error);
+      throw new CaNotConfiguredError(DIRECTORY_UNAVAILABLE);
+    } finally {
+      clearTimeout(timer);
     }
   },
 };

@@ -4,6 +4,7 @@ import { Box, Button, HStack, Spinner, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LuArrowRight, LuChevronRight, LuCloudDownload, LuCloudOff, LuImages, LuMap, LuMapPin, LuMapPinPlus, LuPlus, LuX } from "react-icons/lu";
 
+import { CaActionItemDialog } from "@/components/ca/actionItems/CaActionItemDialog";
 import { CaActionItemStatusBadge, CaActionItemSwitch } from "@/components/ca/actionItems/CaActionItemParts";
 import { CaAddDrawingDialog } from "@/components/ca/CaAddDrawingDialog";
 import { CaCaptureBar } from "@/components/ca/CaCaptureBar";
@@ -85,12 +86,24 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
   const actionItems = useCaActionItems(projectNumber);
   const team = useCaTeam(projectNumber);
   const linked = isLinkedToCaApp(project);
-  /** Flags (or un-flags) an observation as an action item, raised in this report. */
-  const flagPin = (pinId: string, on: boolean) =>
-    actionItems.setFlag({ id: pinId, reportId }, on).catch((error) => notifyError("Could not save the action item", error));
+  /** The observation whose action item is open in the modal. */
+  const [actionItemPinId, setActionItemPinId] = useState<string | null>(null);
+  /**
+   * The list's "Action item" switch: on opens the modal to fill in the item
+   * (raised in this report when saved); off un-flags it straight away.
+   */
+  const flagPin = (pinId: string, on: boolean) => {
+    if (on) {
+      setActionItemPinId(pinId);
+      return;
+    }
+    actionItems.setFlag({ id: pinId, reportId }, false).catch((error) => notifyError("Could not save the action item", error));
+  };
   const groupActionItems = {
     statusOf: (pinId: string) => actionItems.forPin(pinId)?.status,
-    onToggle: (pinId: string, on: boolean) => void flagPin(pinId, on),
+    onToggle: flagPin,
+    onEdit: setActionItemPinId,
+    editing: actionItemPinId,
   };
 
   /** The sheet picked on this visit to the page; wins over the remembered one. */
@@ -141,7 +154,16 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
     if (photo.pinId) photoCount.set(photo.pinId, (photoCount.get(photo.pinId) ?? 0) + 1);
   }
   const sheetPhotos = drawing ? photosOnSheet(photos, pins, drawing.id) : [];
-  const sheetGroups = groupPhotosByPin({ photos: sheetPhotos, pins, pinNumbers: numbers, pinNames, drawings });
+  const sheetPins = drawing ? pins.filter(isPlaced).filter((p) => p.drawingId === drawing.id) : [];
+  // Every pin on the sheet is listed, photos or not: photos can be filed to it later.
+  const sheetGroups = groupPhotosByPin({
+    photos: sheetPhotos,
+    pins,
+    pinNumbers: numbers,
+    pinNames,
+    drawings,
+    emptyPins: sheetPins.map((p) => p.id),
+  });
   // Photos on no sheet of this report: no pin yet (or its pin was deleted),
   // or pinned on a drawing the report does not list.
   const offered = new Set(choiceIds);
@@ -154,7 +176,6 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
     g.key === NO_PIN_GROUP ? { ...g, title: "Unsorted" } : g,
   );
   const counts = sheetPhotoCounts(photos, pins);
-  const sheetPins = drawing ? pins.filter(isPlaced).filter((p) => p.drawingId === drawing.id) : [];
   const byId = new Map(choices.map((d) => [d.id, d]));
   const pinChoices: CaPinChoiceGroup[] = (drawing ? [drawing.id, ...tabs.filter((id) => id !== drawing.id)] : tabs)
     .map((id) => byId.get(id))
@@ -437,11 +458,14 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
             )}
             <Stack gap="2" pt="2" data-testid="ca-sheet-photos">
               <Text fontWeight="semibold">
-                On this sheet{loaded ? ` (${sheetPhotos.length} photo${sheetPhotos.length === 1 ? "" : "s"})` : ""}
+                On this sheet
+                {loaded
+                  ? ` (${sheetPins.length} pin${sheetPins.length === 1 ? "" : "s"} · ${sheetPhotos.length} photo${sheetPhotos.length === 1 ? "" : "s"})`
+                  : ""}
               </Text>
-              {loaded && sheetPhotos.length === 0 ? (
+              {loaded && sheetGroups.length === 0 ? (
                 <Text color="fg.muted" fontSize="sm">
-                  No photos on this sheet yet. Drop a pin where you are, then take photos there.
+                  No pins on this sheet yet. Drop a pin where you are, then add a note or photos there.
                 </Text>
               ) : (
                 <CaPhotoGroups
@@ -503,13 +527,25 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
                     <LuChevronRight aria-hidden />
                   </Button>
                   <HStack gap="2" px="3" flexShrink={0} data-testid="ca-location-point-action-item">
-                    {item && <CaActionItemStatusBadge status={item.status} />}
+                    {item && (
+                      <Box
+                        as="button"
+                        cursor="pointer"
+                        borderRadius="sm"
+                        aria-label={`Edit action item: ${pinNames.get(point.id) ?? "location point"}`}
+                        data-testid="ca-location-point-action-item-edit"
+                        onClick={() => setActionItemPinId(point.id)}
+                        _focusVisible={{ outline: "3px solid", outlineColor: "brand.focusRing", outlineOffset: "2px" }}
+                      >
+                        <CaActionItemStatusBadge status={item.status} />
+                      </Box>
+                    )}
                     <CaActionItemSwitch
                       size="sm"
                       hideLabel
                       label={`Action item: ${pinNames.get(point.id) ?? "location point"}`}
-                      checked={Boolean(item)}
-                      onChange={(on) => void flagPin(point.id, on)}
+                      checked={Boolean(item) || actionItemPinId === point.id}
+                      onChange={(on) => flagPin(point.id, on)}
                     />
                   </HStack>
                 </HStack>
@@ -605,6 +641,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         onSave={(patch) => editPin(openPin!.id, patch)}
         onDelete={(withPhotos) => removePin(openPin!.id, withPhotos)}
         onOpenPhoto={(p) => setOpenPhotoId(p.id)}
+        onDeletePhoto={deletePhoto}
         onPlace={
           openPin && !isPlaced(openPin) && drawing && !drawing.unrendered
             ? () => {
@@ -630,6 +667,16 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
               }
             : undefined
         }
+      />
+
+      <CaActionItemDialog
+        target={actionItemPinId ? { pinId: actionItemPinId, name: pinNames.get(actionItemPinId) ?? "Observation" } : null}
+        item={actionItemPinId ? actionItems.forPin(actionItemPinId) : undefined}
+        team={team}
+        linked={linked}
+        onClose={() => setActionItemPinId(null)}
+        onSave={(draft) => actionItems.edit({ id: actionItemPinId!, reportId }, draft)}
+        onRemove={() => actionItems.setFlag({ id: actionItemPinId!, reportId }, false)}
       />
 
       <CaPhotoSheet

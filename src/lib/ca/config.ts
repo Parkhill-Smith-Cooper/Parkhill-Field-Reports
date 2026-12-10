@@ -18,6 +18,7 @@ import "server-only";
  * | `CA_ACTION_ITEM_SINK` | `mock` · `ca-app` · `none`  | `mock` in mock mode, else `ca-app`       |
  * | `CA_SHEET_NAMING`   | `openai` · `mock` · `none`    | `openai` when `OPENAI_API_KEY` is set, else `none` |
  * | `CA_WEATHER_SOURCE` | `nws` · `mock` · `none`       | `nws`                                    |
+ * | `CA_DIRECTORY_SOURCE` | `graph` · `mock` · `none`   | `mock` in mock mode, else `graph`        |
  *
  * `azure` mode never falls back to mock data. If Azure is misconfigured the
  * request fails with a message naming the missing variable, exactly as CX
@@ -32,6 +33,7 @@ export type CaDrawingSourceMode = "mock" | "ca-app" | "none";
 export type CaActionItemSinkMode = "mock" | "ca-app" | "none";
 export type CaSheetNamingMode = "openai" | "mock" | "none";
 export type CaWeatherSourceMode = "nws" | "mock" | "none";
+export type CaDirectorySourceMode = "graph" | "mock" | "none";
 
 function readEnum<T extends string>(
   name: string,
@@ -135,6 +137,21 @@ export const caConfig = {
    */
   get weatherSource(): CaWeatherSourceMode {
     return readEnum<CaWeatherSourceMode>("CA_WEATHER_SOURCE", ["nws", "mock", "none"], () => "nws");
+  },
+
+  /**
+   * Who can be found when assigning an action item: the organisation's
+   * directory (Microsoft Entra ID through Microsoft Graph, read by the managed
+   * identity: needs the `User.Read.All` application permission), MOCK sample
+   * people (tests; nothing leaves the server), or nobody (the project team
+   * and typed emails only).
+   */
+  get directorySource(): CaDirectorySourceMode {
+    return readEnum<CaDirectorySourceMode>(
+      "CA_DIRECTORY_SOURCE",
+      ["graph", "mock", "none"],
+      () => (this.dataMode === "mock" ? "mock" : "graph"),
+    );
   },
 
   /**

@@ -75,6 +75,8 @@ export default defineConfig({
       CA_WEATHER_SOURCE: "mock",
       // Action items are mirrored to a MOCK CA app: never to parkhill-ccr.
       CA_ACTION_ITEM_SINK: "mock",
+      // Assignees are searched in a MOCK directory: never Microsoft Graph.
+      CA_DIRECTORY_SOURCE: "mock",
       CA_MOCK_DATA_DIR: ".ca-dev-data/e2e",
       APP_BASE_URL: BASE_URL,
     },

@@ -240,6 +240,16 @@ export interface CaActionItemSink {
   team(projectNumber: string): Promise<CaTeamMember[]>;
 }
 
+/**
+ * The organisation's people, searched by name or email when assigning an
+ * action item (Microsoft Entra ID, or a mock). Failures throw.
+ */
+export interface CaDirectorySource {
+  readonly kind: "mock" | "graph";
+  /** People matching a normalized query (`normalizeDirectoryQuery`), at most a few. */
+  search(query: string): Promise<CaTeamMember[]>;
+}
+
 // ---------------------------------------------------------------------------
 // Files (photos and drawings)
 // ---------------------------------------------------------------------------

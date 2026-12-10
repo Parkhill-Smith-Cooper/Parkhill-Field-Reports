@@ -73,17 +73,28 @@ export function mapCcrActionItem(body: unknown): CcrActionItemState {
   };
 }
 
-/** Maps ccr's team list; members without an email cannot be assigned and are left out. */
+/**
+ * Maps ccr's team list; members without an email cannot be assigned and are
+ * left out. ccr marks its PC seat holder `projectCoordinator: true`; at most
+ * one member keeps the mark (the first), and an older ccr that does not send
+ * it simply has none.
+ */
 export function mapCcrTeam(body: unknown): CaTeamMember[] {
   if (!Array.isArray(body)) throw new Error("The CA application returned an unexpected team list.");
   const seen = new Set<string>();
   const team: CaTeamMember[] = [];
+  let pcFound = false;
   for (const raw of body as Record<string, unknown>[]) {
     if (!raw || typeof raw !== "object") continue;
     const email = text(raw.email, 254).toLowerCase();
     if (!email.includes("@") || seen.has(email)) continue;
     seen.add(email);
-    team.push({ email, name: text(raw.name, 200) || email });
+    const member: CaTeamMember = { email, name: text(raw.name, 200) || email };
+    if (raw.projectCoordinator === true && !pcFound) {
+      member.projectCoordinator = true;
+      pcFound = true;
+    }
+    team.push(member);
   }
   return team.sort((a, b) => a.name.localeCompare(b.name));
 }

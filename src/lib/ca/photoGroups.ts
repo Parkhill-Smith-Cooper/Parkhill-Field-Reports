@@ -7,10 +7,13 @@
  * in the order they were added. Photos with no pin, or whose pin was
  * deleted, come last under "No pinned location". Within a group, photos keep
  * the order they were given in (newest first from `useCaPhotos`).
+ *
+ * Pins without photos are left out, unless named in `emptyPins` (the Capture
+ * step lists every pin on a sheet, so photos can be filed to it later).
  */
 
 type GroupablePhoto = { id: string; pinId?: string; takenAt: string };
-type GroupablePin = { id: string; drawingId?: string; label: string };
+type GroupablePin = { id: string; drawingId?: string; label: string; note?: string };
 type GroupableDrawing = { id: string; title: string; sheetNumber?: string };
 
 export type CaPhotoGroup<P> = {
@@ -20,6 +23,8 @@ export type CaPhotoGroup<P> = {
   title: string;
   /** The drawing the pin is on, e.g. "A-101 · First Floor Plan". */
   subtitle?: string;
+  /** The pin's note, when it has one. */
+  note?: string;
   photos: P[];
 };
 
@@ -33,12 +38,15 @@ export function groupPhotosByPin<P extends GroupablePhoto>(input: {
   /** Display names for pins ("Pin 3" when unlabelled). */
   pinNames: Map<string, string>;
   drawings: GroupableDrawing[];
+  /** Pin ids listed even when they have no photos. */
+  emptyPins?: string[];
 }): CaPhotoGroup<P>[] {
   const drawingOrder = new Map(input.drawings.map((d, i) => [d.id, i]));
   const drawings = new Map(input.drawings.map((d) => [d.id, d]));
   const pins = new Map(input.pins.map((p) => [p.id, p]));
 
   const byPin = new Map<string, P[]>();
+  for (const pinId of input.emptyPins ?? []) if (pins.has(pinId)) byPin.set(pinId, []);
   const loose: P[] = [];
   for (const photo of input.photos) {
     if (photo.pinId && pins.has(photo.pinId)) {
@@ -65,6 +73,7 @@ export function groupPhotosByPin<P extends GroupablePhoto>(input: {
     .map((pinId) => {
       const pin = pins.get(pinId)!;
       const drawing = pin.drawingId === undefined ? undefined : drawings.get(pin.drawingId);
+      const note = pin.note?.trim();
       return {
         key: pinId,
         title: input.pinNames.get(pinId) ?? "Pin",
@@ -73,6 +82,7 @@ export function groupPhotosByPin<P extends GroupablePhoto>(input: {
           : pin.drawingId === undefined
             ? "Not on a drawing"
             : undefined,
+        ...(note ? { note } : {}),
         photos: byPin.get(pinId)!,
       };
     });

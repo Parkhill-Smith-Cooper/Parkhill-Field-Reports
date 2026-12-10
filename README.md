@@ -346,6 +346,15 @@ secrets). The full table is in
 - `CA_ACTION_ITEM_SINK` (default `ca-app` in azure mode, `mock` in mock mode)
   chooses where action items on projects linked to the CA app are mirrored:
   ccr's Action Items module, both ways (docs §5), or `none`.
+- `CA_DIRECTORY_SOURCE` (default `graph` in azure mode, `mock` in mock mode)
+  chooses where an action item's "Assigned to" field finds people as you type
+  a name or email: `graph` searches Microsoft Entra ID (enabled member
+  accounts, no guests) under the App Service's managed identity, which needs
+  the **`User.Read.All`** Graph *application* permission (granted with Graph
+  PowerShell or the CLI, like `ProfilePhoto.Read.All` for the header photo).
+  Without it the search fails quietly and the field offers the project team
+  and typed emails, as it does offline. Locally, `az login` searches with your
+  own account. `none` turns the search off.
 - `CA_WEATHER_SOURCE` (default `nws`, also in mock mode: weather is public,
   not project data) chooses where report weather comes from; tests use `mock`.
 

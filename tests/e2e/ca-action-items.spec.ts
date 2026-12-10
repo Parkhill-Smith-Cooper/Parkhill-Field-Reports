@@ -55,9 +55,19 @@ test("flag an observation in the pin sheet, track it on the Action Items tab, cl
   const editor = sheet.getByTestId("ca-action-item-editor");
   await expect(editor).toBeVisible();
   await editor.getByTestId("ca-action-item-status").selectOption("sent-for-review");
+  // The project's Project Coordinator (the CA app's PC seat) is assigned first…
+  const assignees = editor.getByTestId("ca-action-item-assignees");
+  await expect(assignees).toHaveText("Sample Coordinator · PC");
+  // …and can be removed, and found again, like anyone else.
+  await assignees.getByRole("button", { name: "Remove Sample Coordinator" }).click();
+  await expect(assignees).toHaveCount(0);
   await editor.getByTestId("ca-action-item-assignee-input").fill("architect@example.com");
   await editor.getByTestId("ca-action-item-assignee-add").click();
-  await expect(editor.getByTestId("ca-action-item-assignees")).toContainText("Sample Architect");
+  await expect(assignees).toContainText("Sample Architect");
+  await editor.getByTestId("ca-action-item-assignee-input").fill("coord");
+  await expect(editor.getByTestId("ca-action-item-assignee-option").first()).toContainText("Sample Coordinator · Project Coordinator");
+  await editor.getByTestId("ca-action-item-assignee-option").first().click();
+  await expect(assignees).toContainText("Sample Coordinator · PC");
   await editor.getByTestId("ca-action-item-due").fill("2026-12-31");
   await sheet.getByRole("button", { name: "Save location point" }).click();
   await expect(sheet).toHaveCount(0);
@@ -72,7 +82,7 @@ test("flag an observation in the pin sheet, track it on the Action Items tab, cl
     .toMatchObject({
       reportId,
       status: "sent-for-review",
-      assignees: ["architect@example.com"],
+      assignees: ["architect@example.com", "coordinator@example.com"],
       dueDate: "2026-12-31",
       ccr: { numberDisplay: "AI-001" },
     });
@@ -85,7 +95,8 @@ test("flag an observation in the pin sheet, track it on the Action Items tab, cl
   await expect(row).toHaveCount(1);
   await expect(row.getByTestId("ca-action-item-title")).toHaveText("Mech room 110");
   await expect(row.getByTestId("ca-action-item-number")).toHaveText("AI-001");
-  await expect(row.getByTestId("ca-action-item-assignees")).toHaveText("Sample Architect");
+  await expect(row.getByTestId("ca-action-item-assignees")).toContainText("Sample Architect");
+  await expect(row.getByTestId("ca-action-item-assignees")).toContainText("Sample Coordinator");
   await expect(row.getByTestId("ca-action-item-due")).toContainText("2026-12-31");
   await expect(row.getByTestId("ca-action-item-ccr-linked")).toContainText("In the CA App as AI-001");
 
@@ -167,7 +178,54 @@ test("a flagged observation is Deficient in the report (with the notice); closed
   await expect(page.getByTestId("ca-report-item").locator(".badge")).toHaveText(`Corrected · ${today}`);
 });
 
-test("the switch on an observation's photo group flags it, and switching off removes it", async ({ page }, info) => {
+test("assignees are found in the directory by name or email as you type", async ({ page }, info) => {
+  const project = num("AIDIR", info.project.name);
+  await createCaProject(page.request, project, "Action items", "manual"); // no CA app team: the directory only
+  await startCaReport(page, project);
+
+  const sheet = await addPointWithPhoto(page, "Boiler room");
+  await sheet.getByTestId("ca-pin-action-item-switch").click();
+  const editor = sheet.getByTestId("ca-action-item-editor");
+  const input = editor.getByTestId("ca-action-item-assignee-input");
+  const options = editor.getByTestId("ca-action-item-assignee-option");
+
+  // By name (a word of it), picked with a click.
+  await input.fill("field");
+  await expect(options).toHaveCount(1);
+  await expect(options.first()).toContainText("Sample Field Engineer");
+  await expect(options.first()).toContainText("field.engineer@example.com");
+  await options.first().click();
+  await expect(editor.getByTestId("ca-action-item-assignees")).toContainText("Sample Field Engineer");
+  await expect(input).toHaveValue("");
+
+  // By email, picked with the keyboard.
+  await input.fill("pm@");
+  await expect(options).toHaveCount(1);
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  await expect(editor.getByTestId("ca-action-item-assignees")).toContainText("Sample Project Manager");
+
+  // Someone not in the directory can still be typed in full.
+  await input.fill("nobody-here@example.com");
+  await expect(options).toHaveCount(0);
+  await editor.getByTestId("ca-action-item-assignee-add").click();
+  await expect(editor.getByTestId("ca-action-item-assignees")).toContainText("nobody-here@example.com");
+
+  await sheet.getByRole("button", { name: "Save location point" }).click();
+  await expect
+    .poll(async () => (await serverActionItems(page.request, project))[0]?.assignees, { timeout: 30_000 })
+    .toEqual(["field.engineer@example.com", "pm@example.com", "nobody-here@example.com"]);
+});
+
+test("the directory search answers only sensible queries", async ({ page }) => {
+  const ok = await page.request.get("/api/ca/directory/people?q=mechan");
+  expect(ok.status()).toBe(200);
+  expect(((await ok.json()) as { people: { email: string }[] }).people.map((p) => p.email)).toEqual(["mechanical@example.com"]);
+  expect(((await (await page.request.get("/api/ca/directory/people?q=a")).json()) as { people: unknown[] }).people).toEqual([]);
+  expect((await page.request.get(`/api/ca/directory/people?q=${"x".repeat(101)}`)).status()).toBe(400);
+});
+
+test("the switch on an observation's photo group opens the action item to fill in, and switching off removes it", async ({ page }, info) => {
   const project = num("AISW", info.project.name);
   await createCaProject(page.request, project, "Action items", "manual"); // not linked to the CA app
   await startCaReport(page, project);
@@ -178,14 +236,39 @@ test("the switch on an observation's photo group flags it, and switching off rem
 
   const group = page.getByTestId("ca-photo-group").filter({ hasText: "Stair 2" });
   const toggle = group.getByTestId("ca-photo-group-action-item-switch");
+  const dialog = page.getByTestId("ca-action-item-dialog");
   await expect(group.getByTestId("ca-photo-group-action-item-status")).toHaveCount(0);
+
+  // Cancelled: nothing is flagged.
   await toggle.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("ca-action-item-dialog-target")).toHaveText("Stair 2");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("data-state", "unchecked");
+  await expect(group.getByTestId("ca-photo-group-action-item-status")).toHaveCount(0);
+
+  // Filled in and added.
+  await toggle.click();
+  await dialog.getByTestId("ca-action-item-assignee-input").fill("someone@example.com");
+  await dialog.getByTestId("ca-action-item-assignee-add").click();
+  await dialog.getByTestId("ca-action-item-due").fill("2026-12-31");
+  await dialog.getByTestId("ca-action-item-dialog-save").click();
+  await expect(dialog).toHaveCount(0);
   await expect(group.getByTestId("ca-photo-group-action-item-status")).toHaveText("Open");
   await expect
     .poll(async () => (await serverActionItems(page.request, project))[0] as Record<string, unknown> | undefined, { timeout: 30_000 })
-    .toMatchObject({ status: "open", assignees: [], dueDate: "" });
+    .toMatchObject({ status: "open", assignees: ["someone@example.com"], dueDate: "2026-12-31" });
   // A hand-entered project is never sent to the CA app.
   expect((await serverActionItems(page.request, project))[0]).not.toHaveProperty("ccr");
+
+  // The status opens it again to edit.
+  await group.getByTestId("ca-photo-group-action-item-edit").click();
+  await expect(dialog.getByTestId("ca-action-item-due")).toHaveValue("2026-12-31");
+  await dialog.getByTestId("ca-action-item-status").selectOption("sent-for-review");
+  await dialog.getByTestId("ca-action-item-dialog-save").click();
+  await expect(group.getByTestId("ca-photo-group-action-item-status")).toHaveText("Sent for Review");
+  await expect(page.getByTestId("ca-location-point-action-item")).toContainText("Sent for Review");
 
   await toggle.click();
   await expect(group.getByTestId("ca-photo-group-action-item-status")).toHaveCount(0);

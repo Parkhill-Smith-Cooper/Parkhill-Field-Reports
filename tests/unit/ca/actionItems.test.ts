@@ -130,6 +130,18 @@ describe("action item rules", () => {
       { name: "Amy", email: "a@x.com" },
       { name: "Zed", email: "z@x.com" },
     ]);
+    // ccr's PC seat mark is kept (once); a member without it has no flag at all.
+    expect(
+      mapCcrTeam([
+        { name: "Pat", email: "pc@x.com", projectCoordinator: true },
+        { name: "Bo", email: "b@x.com", projectCoordinator: "yes" },
+        { name: "Cy", email: "c@x.com", projectCoordinator: true },
+      ]),
+    ).toEqual([
+      { name: "Bo", email: "b@x.com" },
+      { name: "Cy", email: "c@x.com" },
+      { name: "Pat", email: "pc@x.com", projectCoordinator: true },
+    ]);
     expect(ccrActionItemPaths.item("12.34 A", ID)).toBe(
       "/api/action-items/service/projects/number/12.34%20A/items/caai_capin_1",
     );

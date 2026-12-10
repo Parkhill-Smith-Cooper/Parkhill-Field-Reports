@@ -105,3 +105,67 @@ test("a report shows only its own pins; a deleted pin's photos stay unpinned or 
   }
 });
 
+test("a photo can be deleted from a new pin before saving, after confirming", async ({ page }, info) => {
+  const project = `DC-${num("PINPHOTODEL", info.project.name)}`;
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible({ timeout: 45_000 });
+
+  const sheet = await dropPinAt(page, 0.4, 0.4);
+  await sheet.getByTestId("ca-library-input").setInputFiles(
+    await Promise.all(["D1", "D2"].map(async (p) => ({ name: `${p}.jpg`, mimeType: "image/jpeg", buffer: await makeJpeg(page, p) }))),
+  );
+  await expect(sheet.getByText("Photos at this pin (2)")).toBeVisible();
+  const deletes = sheet.getByTestId("ca-photo-tile-delete");
+  const confirm = sheet.getByTestId("ca-pin-photo-delete-confirm");
+
+  // Asked first; keeping it changes nothing.
+  await deletes.first().click();
+  await expect(confirm).toContainText("Delete this photo?");
+  await confirm.getByRole("button", { name: "Keep photo" }).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(sheet.getByTestId("ca-photo-tile")).toHaveCount(2);
+
+  // Confirmed: the photo is gone, and the sheet stays open.
+  await deletes.first().click();
+  await confirm.getByTestId("ca-pin-photo-delete-yes").click();
+  await expect(sheet.getByText("Photos at this pin (1)")).toBeVisible();
+  await expect(sheet.getByTestId("ca-photo-tile")).toHaveCount(1);
+  await expect(confirm).toHaveCount(0);
+
+  await sheet.getByLabel("Pin label").fill("Mech Room 101");
+  await sheet.getByRole("button", { name: "Save pin" }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("ca-photo-tile")).toHaveCount(1);
+});
+
+
+test("every pin on the sheet is listed with its note, photos or not; photos can be filed to it later", async ({ page }, info) => {
+  const project = `DC-${num("PINNOPHOTO", info.project.name)}`;
+  await createCaProject(page.request, project);
+  await startCaReport(page, project);
+  await expect(page.getByTestId("ca-drawing-viewer")).toBeVisible({ timeout: 45_000 });
+  const sheetPhotos = page.getByTestId("ca-sheet-photos");
+
+  // A pin saved with a note and no photos is listed under the sheet.
+  const pinSheet = await dropPinAt(page, 0.35, 0.4);
+  await pinSheet.getByLabel("Pin label").fill("Mech Room 103");
+  await pinSheet.getByLabel("Note").fill("Condensate line not insulated.");
+  await pinSheet.getByRole("button", { name: "Save pin" }).click();
+  await expect(pinSheet).toHaveCount(0);
+  await expect(sheetPhotos).toContainText("On this sheet (1 pin · 0 photos)");
+  const group = sheetPhotos.getByTestId("ca-photo-group").filter({ hasText: "Mech Room 103" });
+  await expect(group.getByTestId("ca-photo-group-note")).toHaveText("Condensate line not insulated.");
+  await expect(group.getByTestId("ca-photo-group-empty")).toBeVisible();
+
+  // A photo taken without a pin waits under Unsorted, then is filed to it.
+  await page.getByTestId("ca-library-input").first().setInputFiles({ name: "loose.jpg", mimeType: "image/jpeg", buffer: await makeJpeg(page, "Loose") });
+  const unsorted = page.getByTestId("ca-photo-group").filter({ hasText: "Unsorted" });
+  await unsorted.getByTestId("ca-photo-tile").click();
+  await page.getByRole("dialog").getByTestId("ca-photo-pin-to").selectOption({ label: "Mech Room 103" });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(unsorted).toHaveCount(0);
+  await expect(group.getByTestId("ca-photo-tile")).toHaveCount(1);
+  await expect(group.getByTestId("ca-photo-group-empty")).toHaveCount(0);
+  await expect(sheetPhotos).toContainText("On this sheet (1 pin · 1 photo)");
+});

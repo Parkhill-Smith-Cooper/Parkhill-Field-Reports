@@ -2,13 +2,14 @@
 
 import { Badge, Box, Button, HStack, Image, SimpleGrid, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
-import { LuCheck, LuMapPin } from "react-icons/lu";
+import { LuCheck, LuMapPin, LuTrash2 } from "react-icons/lu";
 
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
-import type { CaPhotoGroup } from "@/lib/ca/photoGroups";
+import { NO_PIN_GROUP, type CaPhotoGroup } from "@/lib/ca/photoGroups";
 import { localDay } from "@/lib/ca/siteRoute";
 import { formatLongDate } from "@/lib/ca/reportLayout";
 
+import { CaDeletePhotosDialog } from "./CaDeletePhotosDialog";
 import { clearDropHighlights, setDraggedPhotos } from "./photoDrag";
 
 type Filter = "auto" | "day" | "all";
@@ -20,20 +21,28 @@ type Filter = "auto" | "day" | "all";
  *
  * By default it shows the photos taken on the report's Date Visited, or every
  * photo when none were taken that day.
+ *
+ * Photos under "No pinned location" can be deleted from the project (after
+ * confirming), except those this report uses.
  */
 export function CaReportPhotoPanel({
   groups,
   dateVisited,
   usedIds,
+  onDeletePhotos,
 }: {
   groups: CaPhotoGroup<CaPhotoView>[];
   /** `yyyy-mm-dd`; may be empty. */
   dateVisited: string;
   /** Photos already placed in this report. */
   usedIds: Set<string>;
+  /** Deletes photos from the project; omit to offer no deleting. */
+  onDeletePhotos?: (ids: string[]) => Promise<void>;
 }) {
   const [filter, setFilter] = useState<Filter>("auto");
   const [selected, setSelected] = useState<string[]>([]);
+  /** The selected unpinned photos being confirmed for deletion. */
+  const [deleting, setDeleting] = useState<{ ids: string[]; kept: number } | null>(null);
 
   const onDay = (p: CaPhotoView) => localDay(p.takenAt) === dateVisited;
   const dayCount = dateVisited ? groups.reduce((n, g) => n + g.photos.filter(onDay).length, 0) : 0;
@@ -102,6 +111,8 @@ export function CaReportPhotoPanel({
           {shown.map((group) => {
             const ids = group.photos.map((p) => p.id);
             const allOn = ids.every((id) => selection.includes(id));
+            const picked = group.key === NO_PIN_GROUP && onDeletePhotos ? ids.filter((id) => selection.includes(id)) : [];
+            const deletable = picked.filter((id) => !usedIds.has(id));
             return (
               <Stack key={group.key} gap="2" data-testid="ca-panel-group">
                 <HStack justify="space-between" align="flex-start" gap="2">
@@ -121,9 +132,22 @@ export function CaReportPhotoPanel({
                       </Text>
                     )}
                   </Stack>
-                  <Button size="2xs" variant="ghost" flexShrink={0} onClick={() => toggleGroup(ids)}>
-                    {allOn ? "Deselect" : "Select all"}
-                  </Button>
+                  <HStack gap="1" flexShrink={0}>
+                    {deletable.length > 0 && (
+                      <Button
+                        size="2xs"
+                        variant="ghost"
+                        colorPalette="red"
+                        onClick={() => setDeleting({ ids: deletable, kept: picked.length - deletable.length })}
+                        data-testid="ca-panel-delete"
+                      >
+                        <LuTrash2 aria-hidden /> Delete ({deletable.length})
+                      </Button>
+                    )}
+                    <Button size="2xs" variant="ghost" onClick={() => toggleGroup(ids)}>
+                      {allOn ? "Deselect" : "Select all"}
+                    </Button>
+                  </HStack>
                 </HStack>
                 <SimpleGrid columns={2} gap="2">
                   {group.photos.map((photo) => {
@@ -187,6 +211,19 @@ export function CaReportPhotoPanel({
             );
           })}
         </Stack>
+      )}
+      {onDeletePhotos && (
+        <CaDeletePhotosDialog
+          count={deleting?.ids.length ?? 0}
+          keptInReport={deleting?.kept ?? 0}
+          onCancel={() => setDeleting(null)}
+          onDelete={async () => {
+            if (!deleting) return;
+            await onDeletePhotos(deleting.ids);
+            setSelected((s) => s.filter((id) => !deleting.ids.includes(id)));
+            setDeleting(null);
+          }}
+        />
       )}
     </Stack>
   );
