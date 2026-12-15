@@ -19,6 +19,8 @@ import { LuMapPin } from "react-icons/lu";
 
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 
+import { CaPhotoMarkupOverlay } from "./CaPhotoMarkup";
+
 /**
  * Picks project photos: several for an observation item, or one for the
  * project photo. Photos already in the item are shown as chosen and can be
@@ -120,13 +122,19 @@ function PickerBody({
                   <Checkbox.HiddenInput />
                   <AspectRatio ratio={4 / 3}>
                     <Box
+                      position="relative"
                       borderRadius="md"
                       overflow="hidden"
                       borderWidth="3px"
                       borderColor={checked ? "brand.solid" : "transparent"}
                       bg="surface.muted"
                     >
-                      {photo.src && <Image src={photo.src} alt="" objectFit="cover" w="full" h="full" />}
+                      {photo.src && (
+                        <>
+                          <Image src={photo.src} alt="" objectFit="cover" w="full" h="full" />
+                          <CaPhotoMarkupOverlay markup={photo.markup} fit="cover" />
+                        </>
+                      )}
                     </Box>
                   </AspectRatio>
                   <Checkbox.Control position="absolute" top="2" left="2" bg="white" />

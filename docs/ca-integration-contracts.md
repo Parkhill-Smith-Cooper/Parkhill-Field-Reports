@@ -81,7 +81,7 @@ existing database (`COSMOS_DATABASE`). The app never creates containers.
 | Container | Documents (`type` field) | Notes |
 | --- | --- | --- |
 | `caProjects` | `project` (id = projectNumber) | Cross-partition query for the list (small) |
-| `caCapture` | `photo`, `pin` (id = device-generated) | High write volume from sync |
+| `caCapture` | `photo` (with `markup`, the arrows drawn on it), `pin` (id = device-generated) | High write volume from sync |
 | `caDrawings` | `drawing`, `drawingSet` (sheets with their numbers and names) | Low volume |
 | `caReports` | `report`, `revision` (id `{reportId}_r{n}`), `counter` (id `reportCounter`) | Revisions are create-only |
 

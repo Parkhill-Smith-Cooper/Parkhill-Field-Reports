@@ -104,6 +104,7 @@ export async function issueReport(input: {
     issuedBy,
     dateIssued: input.now ?? new Date(),
     photoPaths,
+    photoMarkups: Object.fromEntries(photos.map((p) => [p.id, p.markup])),
     locations,
   });
 

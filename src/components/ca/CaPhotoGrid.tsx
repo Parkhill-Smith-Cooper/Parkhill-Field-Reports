@@ -6,6 +6,8 @@ import { LuCheck, LuCircleCheck, LuClock, LuImageOff, LuMapPin, LuTrash2, LuTria
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import type { SyncState } from "@/lib/ca/offline/db";
 
+import { CaPhotoMarkupOverlay } from "./CaPhotoMarkup";
+
 const SYNC_LOOK: Record<SyncState, { label: string; icon: React.ReactNode; bg: string }> = {
   synced: { label: "Synced", icon: <LuCircleCheck />, bg: "green.700" },
   pending: { label: "On this device — waiting to upload", icon: <LuClock />, bg: "orange.500" },
@@ -60,7 +62,10 @@ export function CaPhotoGrid({
                     </Box>
                   )}
                   {photo.src ? (
-                    <Image src={photo.src} alt="" objectFit="cover" width="full" height="full" loading="lazy" />
+                    <>
+                      <Image src={photo.src} alt="" objectFit="cover" width="full" height="full" loading="lazy" />
+                      <CaPhotoMarkupOverlay markup={photo.markup} fit="cover" />
+                    </>
                   ) : (
                     <Box color="fg.subtle" fontSize="2xl" aria-hidden>
                       <LuImageOff />

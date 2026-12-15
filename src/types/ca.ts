@@ -266,6 +266,22 @@ export type CaReportDrawingSet = {
 };
 
 /**
+ * An arrow drawn on a photo, as fractions (0-1) of the photo's width and
+ * height: from its tail (`x1`, `y1`) to its point (`x2`, `y2`).
+ */
+export type CaPhotoArrow = { x1: number; y1: number; x2: number; y2: number };
+
+/**
+ * What an engineer drew on a photo. Kept beside the photo, never burned into
+ * the stored file, so arrows can be moved or removed later. `width` and
+ * `height` are the pixel size of the photo they were drawn on.
+ */
+export type CaPhotoMarkup = { width: number; height: number; arrows: CaPhotoArrow[] };
+
+/** Arrows one photo can hold. */
+export const CA_MAX_PHOTO_ARROWS = 50;
+
+/**
  * A field photo. Belongs to the project, not to a report: that is what lets an
  * engineer capture first and decide later which photos go into which report.
  * `id` is generated on the device, which is what makes offline sync idempotent.
@@ -287,6 +303,12 @@ export type CaPhoto = {
   pinId?: string;
   width?: number;
   height?: number;
+  /**
+   * Arrows drawn on the photo. An update without it leaves the stored markup
+   * as it is (a device that has not seen the arrows cannot erase them);
+   * removing every arrow is an empty `arrows` list.
+   */
+  markup?: CaPhotoMarkup;
   createdBy: string;
   createdAt: string;
   /** Device-side edit time; the newer edit wins on sync. */
@@ -637,6 +659,8 @@ export type CaReportRevision = {
   content: CaReportContent;
   /** photoId → file path, frozen at issue time. */
   photoPaths: Record<string, string>;
+  /** photoId → arrows drawn on it, frozen at issue time. Absent when no photo had any. */
+  photoMarkups?: Record<string, CaPhotoMarkup>;
   contentHash: string;
   /** The observations' locations (pins and floor plans), frozen at issue time. Absent on older revisions. */
   locations?: CaReportLocation[];

@@ -112,6 +112,14 @@ Sign in ─▶ /field-reports  (CA projects)  ──▶  project: reports groupe
   multi-select), or rapid capture (in-app camera for a walk-through).
   - Photos are downscaled on the device to about 200–400 KB, and captions are
     editable.
+  - Tap a photo to open it large. Its three-dot menu has **Edit photo**: draw
+    red arrows on it, then drag an arrow to move it or its ends to resize and
+    turn it. The editor fills the window; zoom with its buttons, the mouse
+    wheel or a pinch, and drag beside an arrow to pan.
+    The same opens from a photo in the report. Arrows are stored
+    beside the photo (`markup`), so the original is never changed and they
+    stay adjustable; they show and print over the photo wherever it appears.
+    An issued revision keeps the arrows it was issued with.
   - Photos taken in a report's Capture step belong to that report. Photos from
     before reports had steps belong to none and stay available to every
     report.

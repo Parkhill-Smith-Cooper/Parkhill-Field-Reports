@@ -6,6 +6,7 @@ import type { LocalPhoto, SyncState } from "@/lib/ca/offline/db";
 import { onCaLocalChange } from "@/lib/ca/offline/events";
 import { deleteLocalPhoto, listLocalPhotos, updateLocalPhoto } from "@/lib/ca/offline/photoStore";
 import { fetchCaPhotos, type CaPhotoWithUrl } from "@/services/ca/photoService";
+import type { CaPhotoMarkup } from "@/types/ca";
 
 /** One photo as the UI shows it, whether it lives on this device, the server, or both. */
 export type CaPhotoView = {
@@ -20,6 +21,8 @@ export type CaPhotoView = {
   reportId?: string;
   width?: number;
   height?: number;
+  /** Arrows drawn on the photo, shown over it wherever it appears. */
+  markup?: CaPhotoMarkup;
   syncState: SyncState;
   lastError?: string;
 };
@@ -119,6 +122,7 @@ export function useCaPhotos(projectNumber: string) {
       reportId: s.reportId,
       width: s.width,
       height: s.height,
+      markup: s.markup,
       syncState: "synced",
     });
   }
@@ -140,18 +144,24 @@ export function useCaPhotos(projectNumber: string) {
       reportId: l.reportId ?? s?.reportId,
       width: l.width,
       height: l.height,
+      // A copy here that never saw the arrows does not hide them.
+      markup: serverIsNewer ? s.markup : (l.markup ?? s?.markup),
       syncState: l.syncState,
       lastError: l.lastError,
     });
   }
   const photos = [...byId.values()].sort((a, b) => b.takenAt.localeCompare(a.takenAt));
 
-  /** Edit a caption (or pin) on the device; it syncs on its own. */
-  async function editPhoto(id: string, patch: { caption?: string; pinId?: string }) {
+  /** Edit a caption, pin or arrows on the device; it syncs on its own. */
+  async function editPhoto(id: string, patch: { caption?: string; pinId?: string; markup?: CaPhotoMarkup }) {
     const s = server.find((x) => x.id === id);
+    const l = local.find((x) => x.id === id);
+    // Edit on top of the newest copy: where this device has none, or an older
+    // one, the fields not being edited come from the server.
+    const behind = s && (!l || (l.syncState === "synced" && s.clientUpdatedAt > l.clientUpdatedAt));
     await updateLocalPhoto(
       id,
-      patch,
+      behind ? { caption: s.caption, pinId: s.pinId, ...(s.markup ? { markup: s.markup } : {}), ...patch } : patch,
       s && {
         id: s.id,
         projectNumber,

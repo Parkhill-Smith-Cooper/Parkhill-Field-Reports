@@ -4,6 +4,7 @@ import { Badge, Box, Button, HStack, Image, SimpleGrid, Stack, Text } from "@cha
 import { useState } from "react";
 import { LuCheck, LuMapPin, LuTrash2 } from "react-icons/lu";
 
+import { CaPhotoMarkupOverlay } from "@/components/ca/CaPhotoMarkup";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
 import { NO_PIN_GROUP, type CaPhotoGroup } from "@/lib/ca/photoGroups";
 import { localDay } from "@/lib/ca/siteRoute";
@@ -187,7 +188,10 @@ export function CaReportPhotoPanel({
                         css={{ aspectRatio: "4 / 3" }}
                       >
                         {photo.src ? (
-                          <Image src={photo.src} alt="" draggable={false} objectFit="cover" w="full" h="full" />
+                          <>
+                            <Image src={photo.src} alt="" draggable={false} objectFit="cover" w="full" h="full" />
+                            <CaPhotoMarkupOverlay markup={photo.markup} fit="cover" />
+                          </>
                         ) : (
                           <Text fontSize="xs" color="fg.muted" p="2">
                             Not on this device

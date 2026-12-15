@@ -74,6 +74,7 @@ function DraftView({ projectNumber, reportId }: { projectNumber: string; reportI
   const actionItems = useCaActionItems(projectNumber);
   if (!r.loaded || !r.content) return <Loading />;
   const urls = new Map(photos.map((p) => [p.id, p.src]));
+  const markups = new Map(photos.map((p) => [p.id, p.markup]));
   const drawingUrls = new Map(drawings.map((d) => [d.id, d.src]));
   // As the editor would show it: item statuses follow their action items
   // until the report is issued (the editor saves that when next opened).
@@ -93,6 +94,7 @@ function DraftView({ projectNumber, reportId }: { projectNumber: string; reportI
     <CaReportDocument
       content={content}
       photoUrl={(id) => urls.get(id) ?? null}
+      photoMarkup={(id) => markups.get(id)}
       reportNumber={r.report?.reportNumber ?? null}
       revision={null}
       dateIssued={null}
@@ -147,6 +149,7 @@ function RevisionView({ projectNumber, reportId, revision }: { projectNumber: st
     <CaReportDocument
       content={rev.content}
       photoUrl={(id) => photoUrls[id] ?? null}
+      photoMarkup={(id) => rev.photoMarkups?.[id]}
       reportNumber={rev.reportNumber}
       revision={rev.revision}
       dateIssued={rev.dateIssued}

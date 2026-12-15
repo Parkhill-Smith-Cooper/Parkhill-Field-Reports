@@ -7,6 +7,7 @@ import type {
   CaDiscipline,
   CaDrawing,
   CaDrawingSet,
+  CaPhotoMarkup,
   CaPin,
   CaProject,
   CaReportContent,
@@ -59,6 +60,8 @@ export type LocalPhoto = {
   pinId?: string;
   width?: number;
   height?: number;
+  /** Arrows drawn on the photo; absent if this device has not seen any. */
+  markup?: CaPhotoMarkup;
   createdAt: string;
   clientUpdatedAt: string;
   /** The server has acknowledged the image bytes at least once. */

@@ -119,13 +119,13 @@ export async function getLocalPhoto(id: string): Promise<LocalPhoto | undefined>
 }
 
 /**
- * Edits a photo's caption or pin on the device and queues the change. Works
+ * Edits a photo's caption, pin or arrows on the device and queues the change. Works
  * for photos captured elsewhere too (seeded from the server copy), so a
  * caption can be edited offline for any photo the device has seen.
  */
 export async function updateLocalPhoto(
   id: string,
-  patch: Partial<Pick<LocalPhoto, "caption" | "pinId">>,
+  patch: Partial<Pick<LocalPhoto, "caption" | "pinId" | "markup">>,
   seed?: Omit<LocalPhoto, "caption" | "clientUpdatedAt" | "syncState">,
 ): Promise<void> {
   const db = await openCaDb();
@@ -141,6 +141,13 @@ export async function updateLocalPhoto(
   await db.put("photos", updated);
   await enqueue("photo", id, updated.projectNumber);
   emitCaLocalChange(updated.projectNumber);
+}
+
+/** True while any of these photos has an edit (or its image) that has not reached the server. */
+export async function photosHavePendingSync(ids: Iterable<string>): Promise<boolean> {
+  const db = await openCaDb();
+  for (const id of ids) if (await db.get("outbox", outboxKey("photo", id))) return true;
+  return false;
 }
 
 /** Lets a blocked photo try again (after the engineer taps "Retry"). */

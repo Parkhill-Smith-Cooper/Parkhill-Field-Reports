@@ -122,6 +122,7 @@ export function createSyncEngine(deps: {
       ...(photo.reportId ? { reportId: photo.reportId } : {}),
       ...(photo.width ? { width: photo.width } : {}),
       ...(photo.height ? { height: photo.height } : {}),
+      ...(photo.markup ? { markup: photo.markup } : {}),
       ...(photo.deleted ? { deleted: true } : {}),
     };
 

@@ -206,6 +206,7 @@
   min-height: 12pt;
 }
 .ca-report .pphoto {
+  position: relative; /* Arrows drawn on the photo are laid over it. */
   width: 2.05in;
   height: 1.55in;
   flex: none;
@@ -779,6 +780,22 @@
 }
 .ca-report .photo.has {
   position: relative;
+}
+/* Editing: the photo itself opens it large. Fills the box, so the photo sits as it prints. */
+.ca-report .ph-open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: zoom-in;
+}
+.ca-report .ph-open:focus-visible {
+  outline: 3px solid #c8102e;
+  outline-offset: -3px;
 }
 .ca-report .ph-tools {
   position: absolute;
