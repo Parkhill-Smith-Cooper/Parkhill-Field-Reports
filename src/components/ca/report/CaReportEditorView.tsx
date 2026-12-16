@@ -5,7 +5,9 @@ import { CaStateLink } from "@/components/ca/CaStateLink";
 import { useEffect, useRef, useState } from "react";
 import { LuArrowDownUp, LuClock, LuCircleCheck, LuEye, LuFileCheck, LuImagePlus, LuTrash2 } from "react-icons/lu";
 
+import { CaPhotoSheet } from "@/components/ca/CaPhotoSheet";
 import { CaReportStateBadge } from "@/components/ca/CaReportStateBadge";
+import { CaPlanMarkupDialog } from "@/components/ca/report/CaPlanMarkupDialog";
 import { CaReportDocument } from "@/components/ca/report/CaReportDocument";
 import { CaReportPhotoPanel } from "@/components/ca/report/CaReportPhotoPanel";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
@@ -20,9 +22,10 @@ import { useCaPins } from "@/hooks/ca/useCaPins";
 import { useCaReport, useCaReports } from "@/hooks/ca/useCaReports";
 import { caSync } from "@/lib/ca/offline/appSync";
 import { deleteLocalDraft, draftHasPendingSync, getLocalDraft } from "@/lib/ca/offline/draftStore";
+import { photosHavePendingSync } from "@/lib/ca/offline/photoStore";
 import { groupPhotosByPin, photoIdsInReport, type CaPhotoGroup } from "@/lib/ca/photoGroups";
 import { numberPins, pinNameMap, pinsOfReport } from "@/lib/ca/pins";
-import { buildReportLocations } from "@/lib/ca/reportLocations";
+import { buildReportLocations, MIN_ZOOM } from "@/lib/ca/reportLocations";
 import { itemStatusesFollowActionItems, reportState } from "@/lib/ca/reportContent";
 import { newCaItemId } from "@/lib/ca/ids";
 import { photosAvailableToReport } from "@/lib/ca/reportPhotos";
@@ -39,7 +42,7 @@ import { syncItemsWithActionItems } from "@/lib/ca/status";
 import { useCaActionItems } from "@/hooks/ca/useCaActionItems";
 import { caNavigate, caProjectPath, caReportPrintPath } from "@/lib/ca/routes";
 import { deleteCaReport, issueCaReport } from "@/services/ca/reportService";
-import type { CaReportContent } from "@/types/ca";
+import type { CaPhotoMarkup, CaReportContent } from "@/types/ca";
 
 const SAVE_DELAY_MS = 400;
 
@@ -52,7 +55,7 @@ const SAVE_DELAY_MS = 400;
 export function CaReportEditorView({ reportId }: { reportId: string }) {
   const { projectNumber } = useCaProject();
   const r = useCaReport(projectNumber, reportId);
-  const { photos: allPhotos, deletePhoto } = useCaPhotos(projectNumber);
+  const { photos: allPhotos, editPhoto, deletePhoto } = useCaPhotos(projectNumber);
   const reportList = useCaReports(projectNumber);
   // The report list is complete only once loaded from a reachable server.
   const knownReportIds =
@@ -108,6 +111,11 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
       throw new Error("The latest changes have not finished uploading yet. Try again in a moment.");
     }
     const local = await getLocalDraft(reportId);
+    // The server freezes the arrows it has: ones still on this device would be missing from the issued report.
+    const used = photoIdsInReport(local?.content ?? r.content!);
+    if (await photosHavePendingSync(allPhotos.filter((p) => p.markup && used.has(p.id)).map((p) => p.id))) {
+      throw new Error("Arrows drawn on a photo have not finished uploading yet. Try again in a moment.");
+    }
     const expected = local?.clientUpdatedAt ?? r.version;
     if (!expected) throw new Error("The report has not reached the server yet. Try again in a moment.");
     const result = await issueCaReport(projectNumber, reportId, expected);
@@ -187,8 +195,8 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
       )}
 
       <Text fontSize="sm" color="fg.muted" data-print="hide">
-        Click any field on the report to type. Tap a photo box to take or add a photo, or drag photos onto it from the
-        panel on the right. Changes save on this device as you go.
+        Click any field on the report to type. Tap an empty photo box to take or add a photo, or drag photos onto it from
+        the panel on the right. Tap a photo to open it and draw arrows on it. Changes save on this device as you go.
       </Text>
       <EditorBody
         key={reportId}
@@ -197,6 +205,8 @@ export function CaReportEditorView({ reportId }: { reportId: string }) {
         photos={photos}
         projectPhotos={allPhotos}
         photoGroups={photoGroups}
+        onSaveMarkup={(id, markup) => editPhoto(id, { markup })}
+        issuedBefore={latestRevision !== null}
         onDeletePhotos={async (ids) => {
           for (const id of ids) await deletePhoto(id);
         }}
@@ -234,6 +244,8 @@ function EditorBody({
   reportNumber,
   actionItems,
   syncStatuses,
+  onSaveMarkup,
+  issuedBefore,
   onDeletePhotos,
 }: {
   initial: CaReportContent;
@@ -242,6 +254,10 @@ function EditorBody({
   /** Every photo in the project: photos already in the report render even if the picker would not offer them. */
   projectPhotos: CaPhotoView[];
   photoGroups: CaPhotoGroup<CaPhotoView>[];
+  /** Saves the arrows drawn on a photo. */
+  onSaveMarkup: (id: string, markup: CaPhotoMarkup) => Promise<void>;
+  /** The report has an issued revision. */
+  issuedBefore: boolean;
   /** Deletes photos from the project (the photo panel's unpinned photos). */
   onDeletePhotos: (ids: string[]) => Promise<void>;
   pins: CaPinView[];
@@ -258,6 +274,10 @@ function EditorBody({
   syncStatuses: boolean;
 }) {
   const [content, setContent] = useState(initial);
+  /** The report photo open full size. */
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  /** The location (pin) whose floor plan is being drawn on. */
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
   const pending = useRef<CaReportContent | null>(null);
   const latest = useRef(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -366,8 +386,10 @@ function EditorBody({
   ].filter(Boolean);
 
   const urls = new Map(projectPhotos.map((p) => [p.id, p.src]));
+  const markups = new Map(projectPhotos.map((p) => [p.id, p.markup]));
   const drawingUrls = new Map(drawings.map((d) => [d.id, d.src]));
   const locations = buildReportLocations({ content, photos: projectPhotos, pins, drawings });
+  const openPlan = locations.find((l) => l.pinId === openPlanId) ?? null;
   return (
     <Stack gap="4">
       {notInReport.length > 0 && (
@@ -415,11 +437,21 @@ function EditorBody({
         <CaReportDocument
           content={content}
           photoUrl={(id) => urls.get(id) ?? null}
+          photoMarkup={(id) => markups.get(id)}
           reportNumber={reportNumber}
           revision={null}
           dateIssued={null}
           locations={{ list: locations, drawingUrl: (id) => drawingUrls.get(id) ?? null }}
-          editing={{ onChange: change, latest: () => latest.current, projectNumber, reportId, photos, pinNames }}
+          editing={{
+            onChange: change,
+            latest: () => latest.current,
+            projectNumber,
+            reportId,
+            photos,
+            pinNames,
+            onOpenPhoto: setOpenPhotoId,
+            onOpenPlan: setOpenPlanId,
+          }}
         />
         <Box
           display={{ base: "none", lg: "block" }}
@@ -441,6 +473,25 @@ function EditorBody({
           />
         </Box>
       </Grid>
+      <CaPhotoSheet
+        photo={projectPhotos.find((p) => p.id === openPhotoId) ?? null}
+        onClose={() => setOpenPhotoId(null)}
+        onSaveMarkup={async (id, markup) => {
+          await onSaveMarkup(id, markup);
+          // The issued revision keeps its photos as they were; like any edit, this starts the next one.
+          if (issuedBefore) change({ ...latest.current });
+        }}
+      />
+      <CaPlanMarkupDialog
+        location={openPlan}
+        url={openPlan?.drawing ? (drawingUrls.get(openPlan.drawing.id) ?? null) : null}
+        zoom={(openPlanId && content.locationZoom?.[openPlanId]) || MIN_ZOOM}
+        markup={openPlanId ? content.locationMarkup?.[openPlanId] : undefined}
+        onClose={() => setOpenPlanId(null)}
+        onSave={async (pinId, markup) =>
+          change({ ...latest.current, locationMarkup: { ...latest.current.locationMarkup, [pinId]: markup } })
+        }
+      />
     </Stack>
   );
 }

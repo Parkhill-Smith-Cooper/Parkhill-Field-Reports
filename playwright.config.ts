@@ -77,6 +77,12 @@ export default defineConfig({
       CA_ACTION_ITEM_SINK: "mock",
       // Assignees are searched in a MOCK directory: never Microsoft Graph.
       CA_DIRECTORY_SOURCE: "mock",
+      // Email goes to the console: never to an SMTP server.
+      CA_EMAIL_MODE: "log",
+      // Pushes from the CA app are not set up here, so the tests see them refused.
+      CA_SYNC_TENANT_ID: "",
+      CA_SYNC_API_AUDIENCE: "",
+      CA_SYNC_ALLOWED_CLIENT_ID: "",
       CA_MOCK_DATA_DIR: ".ca-dev-data/e2e",
       APP_BASE_URL: BASE_URL,
     },

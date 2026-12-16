@@ -301,6 +301,7 @@ export function createCosmosCaRepository(containers: CaCosmosContainers): CaRepo
           ...existing,
           caption: incoming.caption,
           pinId: incoming.pinId,
+          markup: incoming.markup ?? existing.markup,
           deleted: incoming.deleted,
           clientUpdatedAt: incoming.clientUpdatedAt,
         }));

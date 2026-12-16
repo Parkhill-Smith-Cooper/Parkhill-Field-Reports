@@ -148,3 +148,14 @@ export function insetView(input: {
   const top = axis(height, bh, input.y);
   return { left, top, width, height, pinLeft: left + input.x * width, pinTop: top + input.y * height };
 }
+
+/** The part of the sheet the inset shows, as fractions (0-1) of the sheet. */
+export function insetRegion(input: { sheetWidth: number; sheetHeight: number; x: number; y: number; zoom: number }) {
+  const view = insetView(input);
+  return {
+    left: Math.max(0, -view.left / view.width),
+    top: Math.max(0, -view.top / view.height),
+    width: Math.min(1, INSET_WIDTH / view.width),
+    height: Math.min(1, INSET_HEIGHT / view.height),
+  };
+}

@@ -2,7 +2,7 @@
 
 import { Menu, Portal } from "@chakra-ui/react";
 import { useLayoutEffect, useRef } from "react";
-import { LuCamera, LuImages, LuLayoutGrid, LuTrash2 } from "react-icons/lu";
+import { LuCamera, LuImages, LuLayoutGrid, LuMaximize2, LuTrash2 } from "react-icons/lu";
 
 /**
  * Editing primitives for the report, used in place of the template's static
@@ -83,6 +83,7 @@ export function PhotoSourceMenu({
   multiple = true,
   onFiles,
   onPickExisting,
+  onView,
   onRemove,
 }: {
   /** The box itself (the menu trigger). */
@@ -91,6 +92,8 @@ export function PhotoSourceMenu({
   multiple?: boolean;
   onFiles: (files: File[]) => void;
   onPickExisting: () => void;
+  /** Opens the photo already in the box, large, where it can be edited. */
+  onView?: () => void;
   onRemove?: () => void;
 }) {
   const camera = useRef<HTMLInputElement>(null);
@@ -113,6 +116,11 @@ export function PhotoSourceMenu({
         <Portal>
           <Menu.Positioner>
             <Menu.Content minW="240px" p="1.5">
+              {onView && (
+                <Menu.Item value="view" py="3" onClick={onView}>
+                  <LuMaximize2 /> View or edit photo
+                </Menu.Item>
+              )}
               <Menu.Item value="camera" py="3" onClick={() => camera.current?.click()}>
                 <LuCamera /> Take photo
               </Menu.Item>

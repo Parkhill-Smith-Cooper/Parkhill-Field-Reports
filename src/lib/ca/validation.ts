@@ -10,7 +10,7 @@ import {
   MAX_SHEET_NUMBER,
 } from "@/lib/ca/sheetIndex";
 import { MAX_ZOOM, MIN_ZOOM } from "@/lib/ca/reportLocations";
-import { CA_ACTION_ITEM_STATUSES, CA_ITEM_STATUSES, CA_MAX_REPORT_SHEETS, type CaReportContent } from "@/types/ca";
+import { CA_ACTION_ITEM_STATUSES, CA_ITEM_STATUSES, CA_MAX_PHOTO_ARROWS, CA_MAX_REPORT_SHEETS, type CaReportContent } from "@/types/ca";
 
 /**
  * Edge validation for CA request bodies. Each validator returns `null` when
@@ -78,7 +78,21 @@ export function validatePhotoMeta(body: unknown): string | null {
       return `Invalid photo ${key}.`;
     }
   }
+  if (body.markup !== undefined && !isPhotoMarkup(body.markup)) return "Invalid photo markup.";
   return null;
+}
+
+function isPhotoMarkup(v: unknown): boolean {
+  const isSize = (n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 20_000;
+  const isFraction = (n: unknown) => typeof n === "number" && n >= 0 && n <= 1;
+  return (
+    isObj(v) &&
+    isSize(v.width) &&
+    isSize(v.height) &&
+    Array.isArray(v.arrows) &&
+    v.arrows.length <= CA_MAX_PHOTO_ARROWS &&
+    v.arrows.every((a) => isObj(a) && [a.x1, a.y1, a.x2, a.y2].every(isFraction))
+  );
 }
 
 export function validatePin(body: unknown): string | null {
@@ -384,6 +398,17 @@ export function validateReportContent(value: unknown): string | null {
       if (!isValidGeneratedId(pinId) || typeof level !== "number" || !(level >= MIN_ZOOM && level <= MAX_ZOOM)) {
         return "Invalid floor plan zoom.";
       }
+    }
+  }
+
+  if (c.locationMarkup !== undefined && c.locationMarkup !== null) {
+    const markup = c.locationMarkup;
+    if (
+      !isObj(markup) ||
+      Object.keys(markup).length > MAX_ITEMS * 2 ||
+      !Object.entries(markup).every(([pinId, m]) => isValidGeneratedId(pinId) && isPhotoMarkup(m))
+    ) {
+      return "Invalid floor plan markup.";
     }
   }
 

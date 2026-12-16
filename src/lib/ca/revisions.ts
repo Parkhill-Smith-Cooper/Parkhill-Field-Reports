@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import type {
+  CaPhotoMarkup,
   CaReport,
   CaReportLocation,
   CaReportRevision,
@@ -16,7 +17,7 @@ import { referencedPhotoIds } from "./reportContent";
  *
  * - The first issue is **Rev 0**, and each re-issue is the next integer.
  * - A revision is a full, frozen snapshot: the content (captions included)
- *   and the file path of every photo it shows. It is written once and never
+ *   and the file path of, and arrows on, every photo it shows. It is written once and never
  *   updated or deleted, so a previously issued PDF can always be reproduced
  *   exactly.
  * - The revision id is deterministic (`{reportId}_r{n}`). Storage writes it
@@ -76,6 +77,8 @@ export function buildRevision(input: {
   dateIssued: Date;
   /** photoId → file path, for photos that exist in storage. */
   photoPaths: Record<string, string>;
+  /** photoId → arrows drawn on the photo, to freeze with the ones the report shows. */
+  photoMarkups?: Record<string, CaPhotoMarkup | undefined>;
   /** The observations' locations to freeze (see `buildReportLocations`). */
   locations?: CaReportLocation[];
 }): CaReportRevision {
@@ -83,17 +86,21 @@ export function buildRevision(input: {
   const revision = nextRevisionNumber(report.latestRevision);
 
   const frozenPaths: Record<string, string> = {};
+  const frozenMarkups: Record<string, CaPhotoMarkup> = {};
   for (const photoId of referencedPhotoIds(report.draft)) {
     const path = input.photoPaths[photoId];
     // Issuing with a photo that so far exists only on a phone would produce a
     // PDF with a permanent hole in it. Refuse instead.
     if (!path) throw new MissingPhotoError(photoId);
     frozenPaths[photoId] = path;
+    const markup = input.photoMarkups?.[photoId];
+    if (markup?.arrows.length) frozenMarkups[photoId] = structuredClone(markup);
   }
 
   // A deep copy, so the stored snapshot shares nothing with the live draft.
   const content = structuredClone(report.draft);
   const locations = input.locations?.length ? structuredClone(input.locations) : undefined;
+  const photoMarkups = Object.keys(frozenMarkups).length ? frozenMarkups : undefined;
 
   return {
     id: revisionId(report.id, revision),
@@ -105,10 +112,11 @@ export function buildRevision(input: {
     issuedBy,
     content,
     photoPaths: frozenPaths,
+    ...(photoMarkups && { photoMarkups }),
     ...(locations && { locations }),
-    // Locations join the hash only when present, so revisions issued before
-    // location pages existed keep the hash they were issued with.
-    contentHash: contentHash(locations ? { content, photoPaths: frozenPaths, locations } : { content, photoPaths: frozenPaths }),
+    // Locations and markup join the hash only when present (undefined keys are
+    // skipped), so revisions issued before they existed keep their hash.
+    contentHash: contentHash({ content, photoPaths: frozenPaths, locations, photoMarkups }),
     draftUpdatedAt: report.draftUpdatedAt,
   };
 }

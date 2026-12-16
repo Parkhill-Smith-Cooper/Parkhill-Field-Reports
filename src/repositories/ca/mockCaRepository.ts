@@ -186,6 +186,7 @@ export function createMockCaRepository(options: {
               ...existing,
               caption: photo.caption,
               pinId: photo.pinId,
+              markup: photo.markup ?? existing.markup,
               deleted: photo.deleted,
               clientUpdatedAt: photo.clientUpdatedAt,
             }

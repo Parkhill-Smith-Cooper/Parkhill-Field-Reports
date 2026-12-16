@@ -187,6 +187,17 @@ describe.each(implementations)("CA repository contract: %s", (_name, make) => {
     expect(await ids("nobody")).toEqual([]);
   });
 
+  it("photos: an update without markup keeps the arrows; an empty list removes them", async () => {
+    const repo = await withProject();
+    const markup = { width: 1600, height: 1200, arrows: [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 }] };
+    await repo.photos.upsert(photo("caph_m"));
+    await repo.photos.upsert(photo("caph_m", { markup, clientUpdatedAt: "2026-07-15T00:00:00.000Z" }));
+    await repo.photos.upsert(photo("caph_m", { caption: "c", clientUpdatedAt: "2026-07-16T00:00:00.000Z" }));
+    expect(await repo.photos.get(PROJECT, "caph_m")).toMatchObject({ caption: "c", markup });
+    await repo.photos.upsert(photo("caph_m", { markup: { ...markup, arrows: [] }, clientUpdatedAt: "2026-07-17T00:00:00.000Z" }));
+    expect((await repo.photos.get(PROJECT, "caph_m"))?.markup?.arrows).toEqual([]);
+  });
+
   it("photos: the report a photo was captured for is stored", async () => {
     const repo = await withProject();
     await repo.photos.upsert(photo("caph_r", { reportId: "carep_1" }));

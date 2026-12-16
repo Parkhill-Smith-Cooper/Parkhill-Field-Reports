@@ -31,7 +31,7 @@ import {
   sheetPhotoCounts,
   shownTabs,
 } from "@/lib/ca/captureSheets";
-import { groupPhotosByPin, NO_PIN_GROUP } from "@/lib/ca/photoGroups";
+import { groupPhotosByPin, NO_PIN_GROUP, photoIdsInReport } from "@/lib/ca/photoGroups";
 import { isReportSheet } from "@/lib/ca/sheetDisciplines";
 import { isPlaced, numberPins, pinNameMap, pinsOfReport } from "@/lib/ca/pins";
 import { isLinkedToCaApp } from "@/lib/ca/projectLink";
@@ -41,7 +41,7 @@ import { defaultSheet } from "@/lib/ca/reportSheets";
 import { caReportPath } from "@/lib/ca/routes";
 import { isSyncedSet } from "@/lib/ca/syncedSets";
 import { updateCaDrawing } from "@/services/ca/drawingService";
-import { CA_MAX_REPORT_SHEETS } from "@/types/ca";
+import { CA_MAX_REPORT_SHEETS, type CaPhotoMarkup } from "@/types/ca";
 
 const SectionLabel = ({ children }: { children: React.ReactNode }) => (
   <Text fontSize="sm" fontWeight="semibold" color="fg.muted" textTransform="uppercase" letterSpacing="wide">
@@ -257,6 +257,13 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
       const next = withoutPhotos(content, new Set(at.map((p) => p.id)));
       if (next !== content) await report.save(next);
     }
+  }
+
+  /** Saves the arrows drawn on a photo. On an issued report that uses it, that starts the next revision. */
+  async function saveMarkup(id: string, markup: CaPhotoMarkup) {
+    await editPhoto(id, { markup });
+    const { content } = report;
+    if (content && report.report?.latestRevision != null && photoIdsInReport(content).has(id)) await report.save(content);
   }
 
   /** "+ Sheet": opens the sheet search; the sheet chosen there becomes a tab. */
@@ -683,6 +690,7 @@ export function CaReportCaptureStep({ reportId }: { reportId: string }) {
         photo={openPhoto}
         onClose={() => setOpenPhotoId(null)}
         onSaveCaption={(id, caption) => editPhoto(id, { caption })}
+        onSaveMarkup={saveMarkup}
         pinName={openPhoto?.pinId ? pinNames.get(openPhoto.pinId) : undefined}
         onUnpin={(id) => editPhoto(id, { pinId: undefined })}
         onDelete={deletePhoto}

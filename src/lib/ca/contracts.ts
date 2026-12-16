@@ -58,7 +58,8 @@ export interface CaPhotoStore {
   get(projectNumber: string, photoId: string): Promise<CaPhoto | null>;
   /**
    * Idempotent on `photo.id`. A repeat with the same id never creates a second
-   * record; caption and pin changes apply only if `clientUpdatedAt` is newer.
+   * record; caption, pin and markup changes apply only if `clientUpdatedAt` is
+   * newer. An update without `markup` keeps the stored one.
    */
   upsert(photo: CaPhoto): Promise<CaPhoto>;
 }

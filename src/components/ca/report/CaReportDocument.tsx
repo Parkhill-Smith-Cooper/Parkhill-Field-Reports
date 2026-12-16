@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LuArrowDown, LuArrowLeft, LuArrowRight, LuArrowUp, LuPlus, LuTrash2, LuX } from "react-icons/lu";
 
+import { CaPhotoMarkupOverlay } from "@/components/ca/CaPhotoMarkup";
 import { CaPhotoPicker } from "@/components/ca/CaPhotoPicker";
 import { notifyError } from "@/components/ui/toaster";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
@@ -20,6 +21,7 @@ import {
   CA_ITEM_STATUSES,
   type CaItemPhoto,
   type CaItemStatus,
+  type CaPhotoMarkup,
   type CaReportContent,
   type CaReportItem,
   type CaReportLocation,
@@ -60,6 +62,10 @@ export type ReportEditing = {
   /** The project's photos, for "Choose from project photos". */
   photos: CaPhotoView[];
   pinNames: Map<string, string>;
+  /** Opens a photo of the report, large, where arrows can be drawn on it. */
+  onOpenPhoto: (photoId: string) => void;
+  /** Opens the floor plan of a location (by pin), large, where arrows can be drawn on it. */
+  onOpenPlan: (pinId: string) => void;
 };
 
 type PickerTarget = { kind: "cover" } | { kind: "item"; itemId: string; replaceIndex?: number };
@@ -97,6 +103,8 @@ type DocumentProps = {
   content: CaReportContent;
   /** URL for a photo id, or null if it is not available. */
   photoUrl: (photoId: string) => string | null;
+  /** The arrows drawn on a photo, shown and printed over it. */
+  photoMarkup?: (photoId: string) => CaPhotoMarkup | undefined;
   reportNumber: string | null;
   /** The issued revision shown, or null for an unissued draft. */
   revision: number | null;
@@ -276,6 +284,7 @@ function fitPages(root: HTMLElement, bodyPx: number) {
 function ReportSheet({
   content,
   photoUrl,
+  photoMarkup,
   reportNumber,
   revision,
   dateIssued,
@@ -294,6 +303,7 @@ function ReportSheet({
   const issued = revision !== null && dateIssued !== null;
   const issuedLabel = issued ? formatLongDate(dateIssued) : editing ? "Set when issued" : "Not issued (draft)";
   const coverUrl = content.coverPhotoId ? photoUrl(content.coverPhotoId) : null;
+  const coverMarkup = content.coverPhotoId ? photoMarkup?.(content.coverPhotoId) : undefined;
   const drawingSetLabel = content.drawingSet?.revisionLabel ?? content.drawingSet?.title ?? "";
   const ed = editing;
 
@@ -460,6 +470,7 @@ function ReportSheet({
                       multiple={false}
                       onFiles={(files) => void addFiles({ kind: "cover" }, files)}
                       onPickExisting={() => setPicker({ kind: "cover" })}
+                      onView={coverUrl ? () => ed.onOpenPhoto(content.coverPhotoId!) : undefined}
                       onRemove={content.coverPhotoId ? () => set("coverPhotoId", undefined) : undefined}
                     >
                       <button
@@ -469,8 +480,11 @@ function ReportSheet({
                         {...photoDropProps((ids) => set("coverPhotoId", ids[0]))}
                       >
                         {coverUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element -- print fidelity
-                          <img src={coverUrl} alt="Project photo" />
+                          <>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity */}
+                            <img src={coverUrl} alt="Project photo" />
+                            <CaPhotoMarkupOverlay markup={coverMarkup} fit="cover" />
+                          </>
                         ) : (
                           <>
                             <LuPlus className="screen-only" aria-hidden />
@@ -483,6 +497,7 @@ function ReportSheet({
                     <div className="pphoto has">
                       {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity */}
                       <img src={coverUrl} alt="Project photo" />
+                      <CaPhotoMarkupOverlay markup={coverMarkup} fit="cover" />
                     </div>
                   ) : (
                     <div className="pphoto">PROJECT PHOTO</div>
@@ -706,9 +721,12 @@ function ReportSheet({
                       index={index}
                       total={content.items.length}
                       photoUrl={photoUrl}
+                      photoMarkup={photoMarkup}
                       brk={brk}
                       location={locate(item)}
                       zoom={content.locationZoom ?? {}}
+                      planMarkup={content.locationMarkup}
+                      onEditPlan={ed?.onOpenPlan}
                       drawingUrl={locations?.drawingUrl ?? noPhoto}
                       onZoom={ed && ((pinId, zoom) => set("locationZoom", { ...content.locationZoom, [pinId]: zoom }))}
                       editing={
@@ -719,6 +737,7 @@ function ReportSheet({
                           addFiles: (files) => void addFiles({ kind: "item", itemId: item.id }, files),
                           dropPhotos: (ids, replaceIndex) => place({ kind: "item", itemId: item.id, replaceIndex }, ids),
                           pickExisting: () => setPicker({ kind: "item", itemId: item.id }),
+                          openPhoto: ed.onOpenPhoto,
                         }
                       }
                     />
@@ -819,6 +838,7 @@ type ItemEditing = {
   remove: () => void;
   addFiles: (files: File[]) => void;
   pickExisting: () => void;
+  openPhoto: (photoId: string) => void;
   /** Photos dragged from the photo panel; onto a filled box, they replace it. */
   dropPhotos: (photoIds: string[], replaceIndex?: number) => void;
 };
@@ -830,9 +850,12 @@ function Item({
   index,
   total,
   photoUrl,
+  photoMarkup,
   brk,
   location,
   zoom,
+  planMarkup,
+  onEditPlan,
   drawingUrl,
   onZoom,
   editing,
@@ -841,11 +864,15 @@ function Item({
   index: number;
   total: number;
   photoUrl: (photoId: string) => string | null;
+  photoMarkup: DocumentProps["photoMarkup"];
   brk: Breaker;
   /** Where the observation was made: shown with its floor plan in the item's top-right corner. */
   location: CaReportLocation | undefined;
   /** Saved floor-plan zoom per pin id. */
   zoom: Record<string, number>;
+  /** Arrows drawn on the floor plans, by pin id. */
+  planMarkup?: CaReportContent["locationMarkup"];
+  onEditPlan?: (pinId: string) => void;
   drawingUrl: (drawingId: string) => string | null;
   /** Editing only: saves a pin's floor-plan zoom. */
   onZoom?: (pinId: string, zoom: number) => void;
@@ -878,12 +905,30 @@ function Item({
     if (cell.kind === "add") return addBox(`add-${i}`, true);
     const { photo, index: pi } = cell;
     const url = photoUrl(photo.photoId);
+    const picture = url && (
+      <>
+        {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity */}
+        <img src={url} alt={`${label} photo`} />
+        <CaPhotoMarkupOverlay markup={photoMarkup?.(photo.photoId)} fit="contain" />
+      </>
+    );
     return (
       <figure key={photo.photoId} className="ph">
         {url ? (
           <div className="photo has" {...(editing && photoDropProps((ids) => editing.dropPhotos(ids, pi)))}>
-            {/* eslint-disable-next-line @next/next/no-img-element -- print fidelity */}
-            <img src={url} alt={`${label} photo`} />
+            {editing ? (
+              <button
+                type="button"
+                className="ph-open"
+                aria-label={`Open ${label} photo ${pi + 1}`}
+                data-testid="ca-report-photo-open"
+                onClick={() => editing.openPhoto(photo.photoId)}
+              >
+                {picture}
+              </button>
+            ) : (
+              picture
+            )}
             {editing && (
               <div className="ph-tools screen-only">
                 <button
@@ -1006,7 +1051,9 @@ function Item({
         location={location}
         url={location.drawing ? drawingUrl(location.drawing.id) : null}
         zoom={zoom[location.pinId] ?? MIN_ZOOM}
+        markup={planMarkup?.[location.pinId]}
         onZoom={onZoom && ((z) => onZoom(location.pinId, z))}
+        onEdit={onEditPlan && (() => onEditPlan(location.pinId))}
       />
     </div>
   ) : (
