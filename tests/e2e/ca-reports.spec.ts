@@ -620,6 +620,42 @@ test("an observation shows where it was made:its floor plan in the item's corner
     .toEqual([2.25]);
   await waitSynced(page);
 
+  // The pencil opens the plan large, where the report shows it, to draw an arrow on it.
+  const pencil = plan.getByRole("button", { name: "Edit floor plan" });
+  if (info.project.name === "desktop") {
+    await pencil.hover();
+    await expect(page.getByRole("tooltip")).toHaveText("Edit");
+  }
+  await pencil.click();
+  const planSheet = page.getByTestId("ca-plan-sheet");
+  await expect(planSheet.getByTestId("ca-markup-region")).toBeVisible();
+  const area = (await planSheet.getByTestId("ca-markup-viewport").boundingBox())!;
+  await expect
+    .poll(async () => (await planSheet.getByTestId("ca-markup-stage").boundingBox())!.width)
+    .toBeGreaterThan(area.width);
+  const at = (await planSheet.getByTestId("ca-markup-pin").boundingBox())!;
+  const [px, py] = [at.x + at.width / 2, at.y + at.height / 2];
+  await page.mouse.move(px + 70, py + 50);
+  await page.mouse.down();
+  await page.mouse.move(px + 40, py + 30);
+  await page.mouse.move(px + 12, py + 8);
+  await page.mouse.up();
+  await expect(planSheet.getByTestId("ca-markup-head")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("plan-editor.png") });
+  await planSheet.getByRole("button", { name: "Save" }).click();
+  await expect(planSheet).toHaveCount(0);
+  await expect(plan.getByTestId("ca-photo-arrow")).toHaveCount(1);
+  await expect(plan).toHaveAttribute("data-zoom", "2.25"); // the pencil does not start zooming
+  await page.screenshot({ path: info.outputPath("plan-report.png") });
+  await expect
+    .poll(async () => {
+      const { reports } = await (await page.request.get(`/api/ca/projects/${project}/reports`)).json();
+      const [m] = Object.values(reports[0]?.draft.locationMarkup ?? {}) as { arrows: { x2: number; y2: number }[] }[];
+      return m ? Math.hypot(m.arrows[0].x2 - 0.3, m.arrows[0].y2 - 0.4) : 1;
+    }, { timeout: 30_000 })
+    .toBeLessThan(0.05); // it points at the pin
+  await waitSynced(page);
+
   // A photo taken at the pin later joins the item on its own…
   await openReportStep(page, "Capture");
   await page.getByTestId("ca-pin").click();
@@ -653,6 +689,8 @@ test("an observation shows where it was made:its floor plan in the item's corner
   await expect(issued.getByTestId("ca-location-title")).toHaveText("Mech room 110");
   await expect(issued.getByTestId("ca-location-plan")).toHaveAttribute("data-zoom", "2.25");
   await expect(issued.getByTestId("ca-location-plan").locator("img")).toHaveCount(1);
+  await expect(issued.getByTestId("ca-location-plan").getByTestId("ca-photo-arrow")).toHaveCount(1);
+  await expect(issued.getByTestId("ca-plan-edit")).toHaveCount(0);
   await expect(issued.getByTestId("ca-report-item").locator(".photo.has img")).toHaveCount(2);
   await expect(issued.getByTestId("ca-locations")).toHaveCount(0);
 });

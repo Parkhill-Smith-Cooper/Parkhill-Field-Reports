@@ -558,6 +558,11 @@ export type CaReportContent = {
    * whole sheet; higher values zoom in around the pin. Absent means 1.
    */
   locationZoom?: Record<string, number>;
+  /**
+   * Arrows drawn on each location's floor plan, by pin id, as fractions of
+   * the sheet. This report's only: the drawing itself is never marked.
+   */
+  locationMarkup?: Record<string, CaPhotoMarkup>;
   /** The drawing-set version this report uses. Absent on older reports. */
   drawingSet?: CaReportDrawingSet;
   /**

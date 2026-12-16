@@ -1,12 +1,13 @@
 "use client";
 
-import { Box, Button, HStack, IconButton, Image, Stack, Text } from "@chakra-ui/react";
-import { useRef, useState } from "react";
+import { Box, Button, Dialog, HStack, IconButton, Image, Stack, Text } from "@chakra-ui/react";
+import { useEffect, useRef, useState } from "react";
 import { LuMinus, LuMoveUpRight, LuPlus, LuScan, LuTrash2, LuUndo2 } from "react-icons/lu";
-import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
+import { TransformComponent, TransformWrapper, type ReactZoomPanPinchRef } from "react-zoom-pan-pinch";
 
 import { notifyError } from "@/components/ui/toaster";
-import { ARROW_COLOR, arrowShape, cleanMarkup, dragArrow, drawArrow, type ArrowPart, type Point } from "@/lib/ca/photoMarkup";
+import { ARROW_COLOR, arrowShape, cleanMarkup, dragArrow, drawArrow, planArrowWeight, type ArrowPart, type Point } from "@/lib/ca/photoMarkup";
+import { insetRegion, MAX_ZOOM } from "@/lib/ca/reportLocations";
 import { CA_MAX_PHOTO_ARROWS, type CaPhotoArrow, type CaPhotoMarkup } from "@/types/ca";
 
 import { ArrowGlyph } from "./CaPhotoMarkup";
@@ -39,17 +40,24 @@ const NUDGE: Record<string, [number, number]> = {
  * Fills its parent (a column flexbox of a set height). The photo fits the
  * space and zooms with the buttons, the wheel or a pinch; dragging beside the
  * arrows pans it, except while the Arrow tool is on.
+ *
+ * With `plan` it edits a report location's floor plan instead: the pin is
+ * shown, it opens zoomed to the part the report shows, and a dashed frame
+ * marks that part.
  */
 export function CaPhotoMarkupEditor({
   src,
   alt,
   markup,
+  plan,
   onSave,
   onDone,
 }: {
   src: string;
   alt: string;
   markup: CaPhotoMarkup | undefined;
+  /** For a floor plan: where its pin is, and its zoom in the report. */
+  plan?: { x: number; y: number; zoom: number };
   onSave: (markup: CaPhotoMarkup) => Promise<void>;
   onDone: () => void;
 }) {
@@ -62,8 +70,21 @@ export function CaPhotoMarkupEditor({
   const [saving, setSaving] = useState(false);
   const stage = useRef<HTMLDivElement>(null);
   const zoomed = useRef<HTMLDivElement>(null);
+  /** Read the zoom from `instance`: this ref has no `state`, whatever its type says. */
+  const transform = useRef<ReactZoomPanPinchRef>(null);
+  const pin = useRef<HTMLDivElement>(null);
+  const startZoom = useRef(plan?.zoom ?? 1);
   const drag = useRef<Drag | null>(null);
   const full = arrows.length >= CA_MAX_PHOTO_ARROWS;
+  const weight = plan ? planArrowWeight(plan.zoom) : 1;
+  const noun = plan ? "plan" : "photo";
+  const region =
+    plan && size && plan.zoom > 1 ? insetRegion({ ...plan, sheetWidth: size.width, sheetHeight: size.height }) : null;
+
+  // A plan zoomed in the report opens at the same place.
+  useEffect(() => {
+    if (size && pin.current && startZoom.current > 1) transform.current?.zoomToElement(pin.current, startZoom.current, 0);
+  }, [size]);
 
   function pointAt(event: React.PointerEvent): Point {
     const box = stage.current!.getBoundingClientRect();
@@ -79,7 +100,7 @@ export function CaPhotoMarkupEditor({
   }
 
   function dragged(d: Drag, to: Point): CaPhotoArrow[] {
-    if (d.kind === "draw") return [...d.before, drawArrow(d.from, to, size!)];
+    if (d.kind === "draw") return [...d.before, drawArrow(d.from, to, size!, transform.current?.instance.transformState.scale)];
     return d.before.map((a, i) => (i === d.index ? dragArrow(a, d.part, to.x - d.from.x, to.y - d.from.y) : a));
   }
 
@@ -159,8 +180,9 @@ export function CaPhotoMarkupEditor({
 
   return (
     <TransformWrapper
+      ref={transform}
       minScale={1}
-      maxScale={8}
+      maxScale={plan ? MAX_ZOOM : 8}
       doubleClick={{ disabled: true }}
       panning={{ disabled: drawing, velocityDisabled: true, excluded: [GRAB_CLASS] }}
       wheel={{ step: 0.15 }}
@@ -169,7 +191,7 @@ export function CaPhotoMarkupEditor({
     >
       {({ zoomIn, zoomOut, resetTransform }) => (
         <Stack gap="3" flex="1" minH="0" onKeyDown={onKeyDown} data-testid="ca-markup-editor">
-          <HStack gap="2" wrap="wrap" role="toolbar" aria-label="Photo markup">
+          <HStack gap="2" wrap="wrap" role="toolbar" aria-label={plan ? "Plan markup" : "Photo markup"}>
             <Button
               size="lg"
               variant={drawing ? "solid" : "outline"}
@@ -196,7 +218,7 @@ export function CaPhotoMarkupEditor({
               <IconButton aria-label="Zoom in" size="lg" variant="outline" disabled={!size} onClick={() => zoomIn()}>
                 <LuPlus />
               </IconButton>
-              <IconButton aria-label="Fit photo" size="lg" variant="outline" disabled={!size} onClick={() => resetTransform()}>
+              <IconButton aria-label={`Fit ${noun}`} size="lg" variant="outline" disabled={!size} onClick={() => resetTransform()}>
                 <LuScan />
               </IconButton>
             </HStack>
@@ -261,13 +283,45 @@ export function CaPhotoMarkupEditor({
                     draggable={false}
                     onLoad={(e) => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
                   />
+                  {region && (
+                    <Box
+                      position="absolute"
+                      pointerEvents="none"
+                      outline="calc(2px * var(--ca-markup-scale, 1)) dashed"
+                      outlineColor="gray.500"
+                      style={{
+                        left: `${region.left * 100}%`,
+                        top: `${region.top * 100}%`,
+                        width: `${region.width * 100}%`,
+                        height: `${region.height * 100}%`,
+                      }}
+                      data-testid="ca-markup-region"
+                    />
+                  )}
+                  {plan && (
+                    <Box
+                      ref={pin}
+                      position="absolute"
+                      boxSize="18px"
+                      borderRadius="full"
+                      bg="brand.solid"
+                      borderWidth="2px"
+                      borderColor="white"
+                      boxShadow="0 0 0 1px #c8102e, 0 1px 3px rgba(0, 0, 0, 0.4)"
+                      pointerEvents="none"
+                      transform="translate(-50%, -50%) scale(var(--ca-markup-scale, 1))"
+                      style={{ left: `${plan.x * 100}%`, top: `${plan.y * 100}%` }}
+                      aria-hidden
+                      data-testid="ca-markup-pin"
+                    />
+                  )}
                   {size && (
                     <svg
                       viewBox={`0 0 ${size.width} ${size.height}`}
                       style={{ position: "absolute", inset: 0, width: "100%", height: "100%", overflow: "visible" }}
                     >
                       {arrows.map((arrow, i) => {
-                        const { tail, tip } = arrowShape(arrow, size);
+                        const { tail, tip } = arrowShape(arrow, size, weight);
                         return (
                           <g
                             key={i}
@@ -280,7 +334,7 @@ export function CaPhotoMarkupEditor({
                             onFocus={() => !drag.current && setSelected(i)}
                             onPointerDown={(event) => start(event, { kind: "edit", index: i, part: "body" })}
                           >
-                            <ArrowGlyph arrow={arrow} size={size} />
+                            <ArrowGlyph arrow={arrow} size={size} weight={weight} />
                             {/* A wide, invisible line, so a thin arrow is easy to grab with a finger. */}
                             <line
                               x1={tail.x}
@@ -319,15 +373,16 @@ export function CaPhotoMarkupEditor({
           </Box>
 
           <HStack justify="space-between" gap="3" wrap="wrap">
-            {/* Two lines kept on phones, so the photo does not shift when the hint changes. */}
-            <Text fontSize="sm" color="fg.muted" minH={{ base: "10", md: "0" }} aria-live="polite">
+            {/* Room for the longest hint on phones, so the photo does not shift when the hint changes. */}
+            <Text fontSize="sm" color="fg.muted" minH={{ base: region ? "60px" : "40px", md: "0" }} aria-live="polite">
               {drawing
-                ? "Drag on the photo to draw an arrow, ending at what it should point to."
+                ? `Drag on the ${noun} to draw an arrow, ending at what it should point to.`
                 : active
                   ? "Drag the arrow to move it, or a round handle to change its length or direction."
                   : full
-                    ? `A photo can have up to ${CA_MAX_PHOTO_ARROWS} arrows.`
+                    ? `A ${noun} can have up to ${CA_MAX_PHOTO_ARROWS} arrows.`
                     : "Select an arrow to adjust it, or tap Arrow to add one."}
+              {region && " The report shows the part in the dashed frame."}
             </Text>
             <HStack gap="3" ml="auto">
               <Button variant="outline" size="lg" disabled={saving} onClick={onDone}>
@@ -341,6 +396,20 @@ export function CaPhotoMarkupEditor({
         </Stack>
       )}
     </TransformWrapper>
+  );
+}
+
+/** The inside of the full-window dialog the editor fills (a `Dialog.Content` as tall as the window). */
+export function CaMarkupDialogBody({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <>
+      <Dialog.Header px="4" pt="3" pb="2">
+        <Dialog.Title>{title}</Dialog.Title>
+      </Dialog.Header>
+      <Dialog.Body display="flex" flexDirection="column" minH="0" px="4" pt="0" pb="max(16px, env(safe-area-inset-bottom))">
+        {children}
+      </Dialog.Body>
+    </>
   );
 }
 

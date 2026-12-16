@@ -64,6 +64,8 @@ export type ReportEditing = {
   pinNames: Map<string, string>;
   /** Opens a photo of the report, large, where arrows can be drawn on it. */
   onOpenPhoto: (photoId: string) => void;
+  /** Opens the floor plan of a location (by pin), large, where arrows can be drawn on it. */
+  onOpenPlan: (pinId: string) => void;
 };
 
 type PickerTarget = { kind: "cover" } | { kind: "item"; itemId: string; replaceIndex?: number };
@@ -723,6 +725,8 @@ function ReportSheet({
                       brk={brk}
                       location={locate(item)}
                       zoom={content.locationZoom ?? {}}
+                      planMarkup={content.locationMarkup}
+                      onEditPlan={ed?.onOpenPlan}
                       drawingUrl={locations?.drawingUrl ?? noPhoto}
                       onZoom={ed && ((pinId, zoom) => set("locationZoom", { ...content.locationZoom, [pinId]: zoom }))}
                       editing={
@@ -850,6 +854,8 @@ function Item({
   brk,
   location,
   zoom,
+  planMarkup,
+  onEditPlan,
   drawingUrl,
   onZoom,
   editing,
@@ -864,6 +870,9 @@ function Item({
   location: CaReportLocation | undefined;
   /** Saved floor-plan zoom per pin id. */
   zoom: Record<string, number>;
+  /** Arrows drawn on the floor plans, by pin id. */
+  planMarkup?: CaReportContent["locationMarkup"];
+  onEditPlan?: (pinId: string) => void;
   drawingUrl: (drawingId: string) => string | null;
   /** Editing only: saves a pin's floor-plan zoom. */
   onZoom?: (pinId: string, zoom: number) => void;
@@ -1042,7 +1051,9 @@ function Item({
         location={location}
         url={location.drawing ? drawingUrl(location.drawing.id) : null}
         zoom={zoom[location.pinId] ?? MIN_ZOOM}
+        markup={planMarkup?.[location.pinId]}
         onZoom={onZoom && ((z) => onZoom(location.pinId, z))}
+        onEdit={onEditPlan && (() => onEditPlan(location.pinId))}
       />
     </div>
   ) : (

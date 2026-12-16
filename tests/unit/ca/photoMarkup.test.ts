@@ -23,6 +23,13 @@ describe("arrows on photos", () => {
     }
   });
 
+  it("can be drawn short when zoomed in, without becoming a tap", () => {
+    const to = { x: 0.51, y: 0.5 };
+    expect(drawArrow({ x: 0.5, y: 0.5 }, to, size, 8)).toEqual({ x1: 0.5, y1: 0.5, x2: 0.51, y2: 0.5 });
+    const tap = drawArrow(to, to, size, 8);
+    expect(Math.hypot((tap.x2 - tap.x1) * 1600, (tap.y2 - tap.y1) * 1200)).toBeCloseTo(288 / 8);
+  });
+
   it("drag by an end, or whole without changing shape at the edge", () => {
     expect(dragArrow(arrow, "head", 0.1, 0.1)).toMatchObject({ x1: 0.2, y1: 0.8, x2: 0.6, y2: 0.5 });
     const moved = dragArrow(arrow, "body", 5, 5);

@@ -7,6 +7,7 @@ import { LuArrowDownUp, LuClock, LuCircleCheck, LuEye, LuFileCheck, LuImagePlus,
 
 import { CaPhotoSheet } from "@/components/ca/CaPhotoSheet";
 import { CaReportStateBadge } from "@/components/ca/CaReportStateBadge";
+import { CaPlanMarkupDialog } from "@/components/ca/report/CaPlanMarkupDialog";
 import { CaReportDocument } from "@/components/ca/report/CaReportDocument";
 import { CaReportPhotoPanel } from "@/components/ca/report/CaReportPhotoPanel";
 import type { CaPhotoView } from "@/hooks/ca/useCaPhotos";
@@ -24,7 +25,7 @@ import { deleteLocalDraft, draftHasPendingSync, getLocalDraft } from "@/lib/ca/o
 import { photosHavePendingSync } from "@/lib/ca/offline/photoStore";
 import { groupPhotosByPin, photoIdsInReport, type CaPhotoGroup } from "@/lib/ca/photoGroups";
 import { numberPins, pinNameMap, pinsOfReport } from "@/lib/ca/pins";
-import { buildReportLocations } from "@/lib/ca/reportLocations";
+import { buildReportLocations, MIN_ZOOM } from "@/lib/ca/reportLocations";
 import { itemStatusesFollowActionItems, reportState } from "@/lib/ca/reportContent";
 import { newCaItemId } from "@/lib/ca/ids";
 import { photosAvailableToReport } from "@/lib/ca/reportPhotos";
@@ -275,6 +276,8 @@ function EditorBody({
   const [content, setContent] = useState(initial);
   /** The report photo open full size. */
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  /** The location (pin) whose floor plan is being drawn on. */
+  const [openPlanId, setOpenPlanId] = useState<string | null>(null);
   const pending = useRef<CaReportContent | null>(null);
   const latest = useRef(initial);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -386,6 +389,7 @@ function EditorBody({
   const markups = new Map(projectPhotos.map((p) => [p.id, p.markup]));
   const drawingUrls = new Map(drawings.map((d) => [d.id, d.src]));
   const locations = buildReportLocations({ content, photos: projectPhotos, pins, drawings });
+  const openPlan = locations.find((l) => l.pinId === openPlanId) ?? null;
   return (
     <Stack gap="4">
       {notInReport.length > 0 && (
@@ -446,6 +450,7 @@ function EditorBody({
             photos,
             pinNames,
             onOpenPhoto: setOpenPhotoId,
+            onOpenPlan: setOpenPlanId,
           }}
         />
         <Box
@@ -476,6 +481,16 @@ function EditorBody({
           // The issued revision keeps its photos as they were; like any edit, this starts the next one.
           if (issuedBefore) change({ ...latest.current });
         }}
+      />
+      <CaPlanMarkupDialog
+        location={openPlan}
+        url={openPlan?.drawing ? (drawingUrls.get(openPlan.drawing.id) ?? null) : null}
+        zoom={(openPlanId && content.locationZoom?.[openPlanId]) || MIN_ZOOM}
+        markup={openPlanId ? content.locationMarkup?.[openPlanId] : undefined}
+        onClose={() => setOpenPlanId(null)}
+        onSave={async (pinId, markup) =>
+          change({ ...latest.current, locationMarkup: { ...latest.current.locationMarkup, [pinId]: markup } })
+        }
       />
     </Stack>
   );

@@ -21,14 +21,17 @@ const TAP_LENGTH_SHARE = 0.18;
 const clamp = (n: number) => Math.min(1, Math.max(0, n));
 const longEdge = (s: Size) => Math.max(s.width, s.height);
 
-/** The arrow in the photo's pixels: its shaft, and its filled head. */
-export function arrowShape(arrow: CaPhotoArrow, size: Size) {
+/**
+ * The arrow in the photo's pixels: its shaft, and its filled head. `weight`
+ * makes it thicker or thinner than on a photo (see `planArrowWeight`).
+ */
+export function arrowShape(arrow: CaPhotoArrow, size: Size, weight = 1) {
   const tail = { x: arrow.x1 * size.width, y: arrow.y1 * size.height };
   const tip = { x: arrow.x2 * size.width, y: arrow.y2 * size.height };
   const length = Math.hypot(tip.x - tail.x, tip.y - tail.y) || 1;
   const ux = (tip.x - tail.x) / length;
   const uy = (tip.y - tail.y) / length;
-  const stroke = Math.max(1, longEdge(size) * STROKE_SHARE);
+  const stroke = Math.max(1, longEdge(size) * STROKE_SHARE * weight);
   const headLength = Math.min(stroke * 4.5, length);
   const half = headLength * 0.45;
   const base = { x: tip.x - ux * headLength, y: tip.y - uy * headLength };
@@ -42,6 +45,14 @@ export function arrowShape(arrow: CaPhotoArrow, size: Size) {
   };
 }
 
+/**
+ * Arrows on a floor plan print equally thick at any zoom of the plan in the
+ * report, and a little bolder than on photos, as the plan prints small.
+ */
+export function planArrowWeight(zoom: number): number {
+  return 1.3 / zoom;
+}
+
 /** The arrow after dragging one part of it by (dx, dy), kept on the photo. */
 export function dragArrow(arrow: CaPhotoArrow, part: ArrowPart, dx: number, dy: number): CaPhotoArrow {
   if (part === "tail") return { ...arrow, x1: clamp(arrow.x1 + dx), y1: clamp(arrow.y1 + dy) };
@@ -53,14 +64,17 @@ export function dragArrow(arrow: CaPhotoArrow, part: ArrowPart, dx: number, dy: 
   return { x1: arrow.x1 + mx, y1: arrow.y1 + my, x2: arrow.x2 + mx, y2: arrow.y2 + my };
 }
 
-/** The arrow drawn from `from` to `to`; a tap places one of a standard size pointing at it. */
-export function drawArrow(from: Point, to: Point, size: Size): CaPhotoArrow {
+/**
+ * The arrow drawn from `from` to `to`; a tap places one of a standard size
+ * pointing at it. Zoomed in, both lengths shrink to match what is on screen.
+ */
+export function drawArrow(from: Point, to: Point, size: Size, zoom = 1): CaPhotoArrow {
   const length = Math.hypot((to.x - from.x) * size.width, (to.y - from.y) * size.height);
-  if (length >= longEdge(size) * MIN_LENGTH_SHARE) {
+  if (length >= (longEdge(size) * MIN_LENGTH_SHARE) / zoom) {
     return { x1: clamp(from.x), y1: clamp(from.y), x2: clamp(to.x), y2: clamp(to.y) };
   }
   // The tail goes down and left of the tap, or to the other side near an edge.
-  const reach = (longEdge(size) * TAP_LENGTH_SHARE) / Math.SQRT2;
+  const reach = (longEdge(size) * TAP_LENGTH_SHARE) / zoom / Math.SQRT2;
   const dx = reach / size.width;
   const dy = reach / size.height;
   return {

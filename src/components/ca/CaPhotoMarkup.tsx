@@ -2,8 +2,16 @@ import { ARROW_COLOR, arrowShape } from "@/lib/ca/photoMarkup";
 import type { CaPhotoArrow, CaPhotoMarkup } from "@/types/ca";
 
 /** One arrow, in the photo's pixels (inside an SVG whose viewBox is the photo's size). */
-export function ArrowGlyph({ arrow, size }: { arrow: CaPhotoArrow; size: { width: number; height: number } }) {
-  const { tail, base, stroke, head } = arrowShape(arrow, size);
+export function ArrowGlyph({
+  arrow,
+  size,
+  weight,
+}: {
+  arrow: CaPhotoArrow;
+  size: { width: number; height: number };
+  weight?: number;
+}) {
+  const { tail, base, stroke, head } = arrowShape(arrow, size, weight);
   return (
     <g data-testid="ca-photo-arrow">
       <line x1={tail.x} y1={tail.y} x2={base.x} y2={base.y} stroke={ARROW_COLOR} strokeWidth={stroke} />

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { issueReport } from "@/lib/ca/issueReport";
-import { buildReportLocations, INSET_HEIGHT, INSET_WIDTH, insetView, itemLocation } from "@/lib/ca/reportLocations";
+import { buildReportLocations, INSET_HEIGHT, INSET_WIDTH, insetRegion, insetView, itemLocation } from "@/lib/ca/reportLocations";
 import { validateReportContent } from "@/lib/ca/validation";
 import { createMockCaRepository } from "@/repositories/ca/mockCaRepository";
 import type { CaDrawing, CaReportItem } from "@/types/ca";
@@ -126,6 +126,23 @@ describe("floor-plan inset", () => {
     expect(insetView({ ...sheet, x: 0.5, y: 0.5, zoom: 1000 }).width).toBeCloseTo(INSET_WIDTH * 12);
   });
 
+  it("knows the part of the sheet it shows", () => {
+    expect(insetRegion({ ...sheet, x: 0.5, y: 0.5, zoom: 1 })).toEqual({ left: 0, top: 0, width: 1, height: 1 });
+    const r = insetRegion({ ...sheet, x: 0.5, y: 0.5, zoom: 4 });
+    expect(r.width).toBeCloseTo(0.25);
+    expect(r.left + r.width / 2).toBeCloseTo(0.5);
+    expect(insetRegion({ ...sheet, x: 1, y: 1, zoom: 4 }).left).toBeCloseTo(0.75);
+  });
+
+  it("validates arrows drawn on floor plans", () => {
+    const content = reportInput().draft;
+    const markup = { width: 2000, height: 1000, arrows: [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 }] };
+    expect(validateReportContent({ ...content, locationMarkup: { capin_a: markup } })).toBeNull();
+    expect(validateReportContent({ ...content, locationMarkup: { "../x": markup } })).toMatch(/markup/);
+    expect(validateReportContent({ ...content, locationMarkup: { capin_a: { ...markup, arrows: [{ x1: 2 }] } } })).toMatch(/markup/);
+    expect(validateReportContent({ ...content, locationMarkup: [] })).toMatch(/markup/);
+  });
+
   it("validates saved zoom levels", () => {
     const content = reportInput().draft;
     expect(validateReportContent({ ...content, locationZoom: { capin_a: 2.5 } })).toBeNull();
@@ -136,6 +153,7 @@ describe("floor-plan inset", () => {
 });
 
 describe("issuing with locations", () => {
+  const PLAN_MARKUP = { capin_a: { width: 2000, height: 1000, arrows: [{ x1: 0.1, y1: 0.2, x2: 0.3, y2: 0.4 }] } };
   async function setup() {
     const repo = createMockCaRepository({ dataDir: null });
     await repo.projects.create({ projectNumber: PROJECT, name: "S", source: "mock" }, "a");
@@ -144,6 +162,7 @@ describe("issuing with locations", () => {
       ...report.draft,
       items: [item("caitem_1", [["caph_1", "Duct"]])],
       locationZoom: { capin_a: 3 },
+      locationMarkup: PLAN_MARKUP,
     });
     await repo.photos.upsert(photo("caph_1", { pinId: "capin_a" }));
     return { repo, report };
@@ -167,6 +186,7 @@ describe("issuing with locations", () => {
       },
     ]);
     expect(issued?.revision.content.locationZoom).toEqual({ capin_a: 3 });
+    expect(issued?.revision.content.locationMarkup).toEqual(PLAN_MARKUP);
 
     await repo.pins.upsert(pin("capin_a", { label: "Moved", x: 0.9, clientUpdatedAt: "2026-07-20T00:00:00.000Z" }));
     const stored = await repo.reports.getRevision(PROJECT, report.id, 0);

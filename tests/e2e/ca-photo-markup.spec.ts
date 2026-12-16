@@ -24,8 +24,7 @@ async function dragOnPhoto(page: Page, from: [number, number], to: [number, numb
 }
 
 async function openEditor(page: Page) {
-  await page.getByTestId("ca-photo-menu").click();
-  await page.getByRole("menuitem", { name: "Edit photo" }).click();
+  await page.getByRole("button", { name: "Edit photo" }).click();
   await expect(page.getByTestId("ca-markup-stage").locator("svg")).toBeVisible();
 }
 
@@ -77,6 +76,15 @@ test("draw an arrow on a captured photo, adjust it from the report, and issue it
   // Capture: open the photo, draw an arrow, save.
   await tile.click();
   const sheet = page.getByTestId("ca-photo-sheet");
+  if (info.project.name === "desktop") {
+    // Hovering can scroll the dialog, and scrolling closes a tooltip: hover again once it is still.
+    await expect(async () => {
+      await page.mouse.move(0, 0);
+      await page.getByTestId("ca-photo-edit").hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Edit", { timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
+    await page.screenshot({ path: info.outputPath("pencil.png") });
+  }
   await openEditor(page);
   await expectPhotoFillsEditor(page);
   await dragOnPhoto(page, [0.2, 0.8], [0.5, 0.5]);

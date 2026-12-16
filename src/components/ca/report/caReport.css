@@ -1015,6 +1015,11 @@
   align-items: center;
   gap: 4px;
 }
+.ca-report .loc-edit {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
 .ca-report .loc-zoom .icon-btn {
   width: 28px;
   height: 28px;

@@ -8,7 +8,6 @@ import {
   HStack,
   IconButton,
   Image,
-  Menu,
   NativeSelect,
   Portal,
   Stack,
@@ -16,7 +15,7 @@ import {
   Textarea,
 } from "@chakra-ui/react";
 import { useState } from "react";
-import { LuEllipsisVertical, LuMapPin, LuPencil, LuTrash2 } from "react-icons/lu";
+import { LuMapPin, LuPencil, LuTrash2 } from "react-icons/lu";
 
 import { FormField } from "@/components/FormField";
 import { notifyError } from "@/components/ui/toaster";
@@ -25,11 +24,12 @@ import type { CaPhotoMarkup } from "@/types/ca";
 
 import { SYNC_LOOK } from "./CaPhotoGrid";
 import { CaPhotoMarkupOverlay } from "./CaPhotoMarkup";
-import { CaPhotoMarkupEditor } from "./CaPhotoMarkupEditor";
+import { CaMarkupDialogBody, CaPhotoMarkupEditor } from "./CaPhotoMarkupEditor";
+import { EditTip } from "./EditTip";
 
 /**
  * One photo, large and uncropped, with its caption. Full-screen on phones.
- * The photo's three-dot menu offers "Edit photo": red arrows drawn over it
+ * The pencil on the photo opens it for editing: red arrows drawn over it
  * (see `CaPhotoMarkupEditor`). Saving writes to the device first; captions
  * and arrows sync on their own.
  */
@@ -142,10 +142,7 @@ function SheetBody({
   if (editing && photo.src && onSaveMarkup) {
     return (
       <Dialog.Content h="100dvh" data-testid="ca-photo-sheet">
-        <Dialog.Header px="4" pt="3" pb="2">
-          <Dialog.Title>Edit photo</Dialog.Title>
-        </Dialog.Header>
-        <Dialog.Body display="flex" flexDirection="column" minH="0" px="4" pt="0" pb="max(16px, env(safe-area-inset-bottom))">
+        <CaMarkupDialogBody title="Edit photo">
           <CaPhotoMarkupEditor
             src={photo.src}
             alt={photo.caption || photo.fileName}
@@ -153,7 +150,7 @@ function SheetBody({
             onSave={(markup) => onSaveMarkup(photo.id, markup)}
             onDone={() => onEditing(false)}
           />
-        </Dialog.Body>
+        </CaMarkupDialogBody>
       </Dialog.Content>
     );
   }
@@ -167,33 +164,24 @@ function SheetBody({
         <Stack gap="4">
           <Box position="relative" bg="gray.900" borderRadius="md" overflow="hidden" display="flex" justifyContent="center">
             {photo.src && onSaveMarkup && (
-              // Not in a Portal: it stays inside the dialog's focus trap.
-              <Menu.Root positioning={{ placement: "bottom-end" }}>
-                <Menu.Trigger asChild>
-                  <IconButton
-                    aria-label="Photo options"
-                    position="absolute"
-                    top="2"
-                    right="2"
-                    zIndex="1"
-                    size="lg"
-                    borderRadius="full"
-                    bg="blackAlpha.700"
-                    color="white"
-                    _hover={{ bg: "blackAlpha.800" }}
-                    data-testid="ca-photo-menu"
-                  >
-                    <LuEllipsisVertical />
-                  </IconButton>
-                </Menu.Trigger>
-                <Menu.Positioner>
-                  <Menu.Content minW="200px" p="1.5">
-                    <Menu.Item value="edit" py="3" onClick={() => onEditing(true)}>
-                      <LuPencil /> Edit photo
-                    </Menu.Item>
-                  </Menu.Content>
-                </Menu.Positioner>
-              </Menu.Root>
+              <EditTip>
+                <IconButton
+                  aria-label="Edit photo"
+                  position="absolute"
+                  top="2"
+                  right="2"
+                  zIndex="1"
+                  size="lg"
+                  borderRadius="full"
+                  bg="blackAlpha.700"
+                  color="white"
+                  _hover={{ bg: "blackAlpha.800" }}
+                  onClick={() => onEditing(true)}
+                  data-testid="ca-photo-edit"
+                >
+                  <LuPencil />
+                </IconButton>
+              </EditTip>
             )}
             {photo.src ? (
               <Box position="relative" minW="0" alignSelf="flex-start">

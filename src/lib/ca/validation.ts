@@ -401,6 +401,17 @@ export function validateReportContent(value: unknown): string | null {
     }
   }
 
+  if (c.locationMarkup !== undefined && c.locationMarkup !== null) {
+    const markup = c.locationMarkup;
+    if (
+      !isObj(markup) ||
+      Object.keys(markup).length > MAX_ITEMS * 2 ||
+      !Object.entries(markup).every(([pinId, m]) => isValidGeneratedId(pinId) && isPhotoMarkup(m))
+    ) {
+      return "Invalid floor plan markup.";
+    }
+  }
+
   if (c.captureSheets !== undefined && c.captureSheets !== null) {
     const sheets = c.captureSheets;
     if (
